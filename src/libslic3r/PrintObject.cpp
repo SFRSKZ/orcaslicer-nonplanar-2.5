@@ -2846,8 +2846,15 @@ PrintObject::detect_nonplanar_surfaces()
                             Polygons contours;
                             for (const ExPolygon &ex : layer->lslices_before_nonplanar)
                                 contours.emplace_back(ex.contour);
-                            const float wall = 1.15f * float(layerm.flow(frExternalPerimeter).scaled_width()); // a ring of exactly one line width gets no loop
-                            // Only along a side wall: where the layer above ends within one wall width of
+                            const Flow  ext_flow = layerm.flow(frExternalPerimeter);
+                            const float wall     = 1.15f * float(ext_flow.scaled_width());
+                            // The ring is two lines wide.  The classic wall generator puts an outer wall on both
+                            // edges of the ring: on the outline and on the edge towards the shell (a hole of the
+                            // planar island).  In a ring of 1.15 line widths those two walls lay almost on top of
+                            // each other, and the doubled material was pushed out of the side as a lip along the
+                            // top edge.  A ring of one line width plus one spacing holds the two walls side by side.
+                            const float ring     = float(ext_flow.scaled_width() + ext_flow.scaled_spacing());
+                            // Only along a side wall: where the layer above ends within 1.15 wall widths of
                             // this layer's outline (a wall steeper than about 25°).  On a dome the outline
                             // of each layer is the top surface itself; it stays nonplanar.
                             Polygons keep;
@@ -2856,8 +2863,12 @@ PrintObject::detect_nonplanar_surfaces()
                                 for (const ExPolygon &ex : layer->upper_layer->lslices_before_nonplanar)
                                     upper_contours.emplace_back(ex.contour);
                                 const ExPolygons outline = union_ex(contours);
-                                keep = intersection(to_polygons(diff_ex(outline, offset_ex(outline, -wall))),
-                                                    to_polygons(offset_ex(union_ex(upper_contours), wall)));
+                                // The steep parts of the outline, then the ring along them.
+                                const Polygons edge       = to_polygons(diff_ex(outline, offset_ex(outline, -float(scale_(0.02)))));
+                                const Polygons steep_edge = intersection(edge, to_polygons(offset_ex(union_ex(upper_contours), wall)));
+                                if (! steep_edge.empty())
+                                    keep = intersection(to_polygons(diff_ex(outline, offset_ex(outline, -ring))),
+                                                        offset(steep_edge, ring));
                             }
                             if (! keep.empty()) {
                                 SurfaceCollection clipped;
@@ -3091,8 +3102,10 @@ PrintObject::detect_nonplanar_surfaces()
                                 Polygons cap;
                                 for (const ExPolygon &ex : source->upper_layer->lslices_before_nonplanar)
                                     cap.emplace_back(ex.contour);
-                                // With a planar outer wall the shell also stops one wall width inside.
-                                const float wall = nonplanar_planar_outer_wall() ? 1.15f * float(source_layerm.flow(frExternalPerimeter).scaled_width()) : 0.f;
+                                // With a planar outer wall the shell also stops at the planar ring (one line
+                                // width plus one spacing, see the ring above).
+                                const Flow  ext_flow = source_layerm.flow(frExternalPerimeter);
+                                const float wall = nonplanar_planar_outer_wall() ? float(ext_flow.scaled_width() + ext_flow.scaled_spacing()) : 0.f;
                                 ext = intersection_ex_2(to_polygons(ext), to_polygons(offset_ex(union_ex(cap), -wall)));
                             }
                             const ExPolygons ext_all = ext;
