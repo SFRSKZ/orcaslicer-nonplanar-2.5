@@ -12,6 +12,7 @@ This is OrcaSlicer 2.5.0 with **nonplanar top surfaces**. Gently curved tops are
 - **Planar outer wall.** Along side walls, the nonplanar shells stay inside the outer wall, so the visible side keeps straight layer lines. Domes keep their nonplanar outline.
 - **Failing surfaces are printed planar.** A surface that collides or climbs too steeply no longer stops the slice; it is printed planar and a warning names it.
 - **Nonplanar ironing (experimental).** Ironing that follows the curved top surface.
+- **Flow ratio from a single wall.** *Calibration → Flow ratio: single wall* prints an open single-wall box. Measure its four sides with calipers and the new flow ratio is written to the filament profile.
 
 Windows installers are on the Releases page.
 
