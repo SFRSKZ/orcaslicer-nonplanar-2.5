@@ -41,6 +41,9 @@
 #include "libslic3r/Flow.hpp"
 #include "libslic3r/Utils.hpp"
 #include "Plater.hpp"
+#include "libslic3r/PresetBundle.hpp"
+#include "libslic3r/AppConfig.hpp"
+#include <boost/format.hpp>
 
 namespace Slic3r { namespace GUI {
 
@@ -1221,6 +1224,200 @@ void NonplanarIroning_Test_Dlg::on_start(wxCommandEvent& event)
 }
 
 void NonplanarIroning_Test_Dlg::on_dpi_changed(const wxRect& suggested_rect)
+{
+    this->Refresh();
+    Fit();
+}
+
+// Flow_Wall_Dlg
+//
+
+namespace {
+// Orca's extrusion cross-section: a rectangle with round ends, area = h * (w - h * (1 - pi / 4)).
+bool parse_mm(const wxString& text, double& value)
+{
+    wxString s = text;
+    s.Replace(",", ".");
+    return !s.IsEmpty() && s.ToCDouble(&value);
+}
+double flow_wall_factor(double width, double layer, double thickness)
+{
+    const double k = layer * (1. - M_PI / 4.);
+    return (width - k) / (thickness - k);
+}
+const ConfigOptionFloatsNullable* edited_flow_ratio()
+{
+    return wxGetApp().preset_bundle->filaments.get_edited_preset().config.option<ConfigOptionFloatsNullable>("filament_flow_ratio");
+}
+}
+
+Flow_Wall_Dlg::Flow_Wall_Dlg(wxWindow* parent, wxWindowID id, Plater* plater)
+    : DPIDialog(parent, id, _L("Flow ratio: single wall"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE), m_plater(plater)
+{
+    SetBackgroundColour(*wxWHITE);
+    SetForegroundColour(wxColour("#363636"));
+    SetFont(Label::Body_14);
+
+    // Defaults: the last test from this dialog, else the nozzle and the current layer height.
+    const auto* bundle = wxGetApp().preset_bundle;
+    double nozzle = 0.4;
+    if (auto* nd = bundle->printers.get_edited_preset().config.option<ConfigOptionFloats>("nozzle_diameter"); nd && !nd->values.empty())
+        nozzle = nd->values.front();
+    double width = std::round(nozzle * 1.05 * 100.) / 100.;
+    double layer = 0.2;
+    if (auto* lh = bundle->prints.get_edited_preset().config.option<ConfigOptionFloat>("layer_height"))
+        layer = lh->value;
+    AppConfig* app_config = wxGetApp().app_config;
+    if (double v = 0.; parse_mm(wxString(app_config->get("flow_wall_width")), v) && v > 0.) width = v;
+    if (double v = 0.; parse_mm(wxString(app_config->get("flow_wall_layer")), v) && v > 0.) layer = v;
+
+    wxBoxSizer* v_sizer = new wxBoxSizer(wxVERTICAL);
+    SetSizer(v_sizer);
+
+    const wxString width_str = _L("Wall width: ");
+    const wxString layer_str = _L("Layer height: ");
+    const wxString side_str[4] = { _L("Front: "), _L("Right: "), _L("Back: "), _L("Left: ") };
+    auto st_size = wxSize(GetTextMax(this, std::vector<wxString>{ width_str, layer_str, side_str[0], side_str[1], side_str[2], side_str[3] }), -1);
+    auto ti_size = FromDIP(wxSize(120, -1));
+
+    auto add_row = [&](wxWindow* parent_box, wxSizer* box, const wxString& label, const wxString& value) {
+        auto sizer = new wxBoxSizer(wxHORIZONTAL);
+        auto text  = new wxStaticText(this, wxID_ANY, label, wxDefaultPosition, st_size, wxALIGN_LEFT);
+        auto ti    = new TextInput(this, value, _L("mm"), "", wxDefaultPosition, ti_size);
+        ti->GetTextCtrl()->SetValidator(wxTextValidator(wxFILTER_NUMERIC));
+        sizer->Add(text, 0, wxALL | wxALIGN_CENTER_VERTICAL, FromDIP(2));
+        sizer->Add(ti, 0, wxALL | wxALIGN_CENTER_VERTICAL, FromDIP(2));
+        box->Add(sizer, 0, wxLEFT, FromDIP(3));
+        return ti;
+    };
+
+    // 1. Test print
+    LabeledStaticBox* stb_print = new LabeledStaticBox(this, _L("1. Test print"));
+    wxStaticBoxSizer* print_sizer = new wxStaticBoxSizer(stb_print, wxVERTICAL);
+    print_sizer->AddSpacer(FromDIP(5));
+    m_tiWidth = add_row(this, print_sizer, width_str, wxString::Format("%.2f", width));
+    m_tiLayer = add_row(this, print_sizer, layer_str, wxString::Format("%.2f", layer));
+    auto note = new wxStaticText(this, wxID_ANY,
+        _L("An open 30 x 30 x 15 mm box with a single outer wall of this width, printed with the current filament "
+           "and layer height. Print it, then measure the wall on each side with a caliper, in the middle of the side "
+           "and away from the seam."));
+    note->Wrap(FromDIP(340));
+    print_sizer->Add(note, 0, wxALL, FromDIP(5));
+    auto btn_create = new Button(this, _L("Create test print"));
+    btn_create->SetStyle(ButtonStyle::Confirm, ButtonType::Choice);
+    btn_create->Bind(wxEVT_BUTTON, &Flow_Wall_Dlg::on_create, this);
+    print_sizer->Add(btn_create, 0, wxALL | wxALIGN_RIGHT, FromDIP(5));
+    v_sizer->Add(print_sizer, 0, wxTOP | wxRIGHT | wxLEFT | wxEXPAND, FromDIP(10));
+
+    // 2. Measurement
+    LabeledStaticBox* stb_measure = new LabeledStaticBox(this, _L("2. Measured wall thickness"));
+    wxStaticBoxSizer* measure_sizer = new wxStaticBoxSizer(stb_measure, wxVERTICAL);
+    measure_sizer->AddSpacer(FromDIP(5));
+    for (int i = 0; i < 4; ++i) {
+        m_tiSide[i] = add_row(this, measure_sizer, side_str[i], "");
+        m_tiSide[i]->GetTextCtrl()->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { update_result(); });
+    }
+    m_tiWidth->GetTextCtrl()->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { update_result(); });
+    m_tiLayer->GetTextCtrl()->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { update_result(); });
+    m_stCurrent = new wxStaticText(this, wxID_ANY, "");
+    m_stResult  = new wxStaticText(this, wxID_ANY, "");
+    m_stResult->SetFont(Label::Head_14);
+    measure_sizer->Add(m_stCurrent, 0, wxALL, FromDIP(5));
+    measure_sizer->Add(m_stResult, 0, wxALL, FromDIP(5));
+    auto btn_apply = new Button(this, _L("Apply flow ratio"));
+    btn_apply->SetStyle(ButtonStyle::Confirm, ButtonType::Choice);
+    btn_apply->Bind(wxEVT_BUTTON, &Flow_Wall_Dlg::on_apply, this);
+    measure_sizer->Add(btn_apply, 0, wxALL | wxALIGN_RIGHT, FromDIP(5));
+    v_sizer->Add(measure_sizer, 0, wxTOP | wxRIGHT | wxLEFT | wxEXPAND, FromDIP(10));
+    v_sizer->AddSpacer(FromDIP(10));
+
+    update_result();
+    wxGetApp().UpdateDlgDarkUI(this);
+    Layout();
+    Fit();
+    v_sizer->SetSizeHints(this);
+}
+
+bool Flow_Wall_Dlg::read_inputs(double& width, double& layer, double& thickness, double& spread) const
+{
+    if (!parse_mm(m_tiWidth->GetTextCtrl()->GetValue(), width) || !parse_mm(m_tiLayer->GetTextCtrl()->GetValue(), layer))
+        return false;
+    double sum = 0., lo = 1e9, hi = 0.;
+    int n = 0;
+    for (auto* ti : m_tiSide) {
+        double v = 0.;
+        if (ti->GetTextCtrl()->GetValue().Trim().IsEmpty())
+            continue;
+        if (!parse_mm(ti->GetTextCtrl()->GetValue(), v) || v <= 0.)
+            return false;
+        sum += v; lo = std::min(lo, v); hi = std::max(hi, v); ++n;
+    }
+    if (n == 0 || width <= 0. || layer <= 0.)
+        return false;
+    thickness = sum / n;
+    spread    = hi - lo;
+    return thickness > layer * (1. - M_PI / 4.) + 0.01;
+}
+
+void Flow_Wall_Dlg::update_result()
+{
+    const auto* opt = edited_flow_ratio();
+    const double current = (opt && !opt->values.empty()) ? opt->values.front() : 1.;
+    m_stCurrent->SetLabel(wxString::Format(_L("Current flow ratio: %.3f (%s)"), current,
+        wxString::FromUTF8(wxGetApp().preset_bundle->filaments.get_edited_preset().name.c_str())));
+    double width, layer, thickness, spread;
+    if (!read_inputs(width, layer, thickness, spread)) {
+        m_stResult->SetLabel(_L("Enter the measured thickness of the sides."));
+    } else {
+        wxString text = wxString::Format(_L("Average %.3f mm  ->  new flow ratio: %.3f"), thickness,
+                                         current * flow_wall_factor(width, layer, thickness));
+        if (spread > 0.05)
+            text += "\n" + wxString::Format(_L("The sides differ by %.2f mm. Measure again."), spread);
+        m_stResult->SetLabel(text);
+    }
+    m_stResult->Wrap(FromDIP(340));
+    Layout();
+    Fit();
+}
+
+void Flow_Wall_Dlg::on_create(wxCommandEvent& event)
+{
+    double width = 0., layer = 0.;
+    if (!parse_mm(m_tiWidth->GetTextCtrl()->GetValue(), width) || !parse_mm(m_tiLayer->GetTextCtrl()->GetValue(), layer) ||
+        width < 0.1 || width > 2. || layer <= 0.) {
+        MessageDialog msg_dlg(nullptr, _L("Please input a valid wall width and layer height."), wxEmptyString, wxICON_WARNING | wxOK);
+        msg_dlg.ShowModal();
+        return;
+    }
+    wxGetApp().app_config->set("flow_wall_width", (boost::format("%.3f") % width).str());
+    wxGetApp().app_config->set("flow_wall_layer", (boost::format("%.3f") % layer).str());
+    EndModal(wxID_OK);
+    m_plater->calib_flow_wall(width);
+}
+
+void Flow_Wall_Dlg::on_apply(wxCommandEvent& event)
+{
+    double width, layer, thickness, spread;
+    const auto* opt = edited_flow_ratio();
+    if (!opt || opt->values.empty() || !read_inputs(width, layer, thickness, spread)) {
+        MessageDialog msg_dlg(nullptr, _L("Please input the measured thickness of at least one side."), wxEmptyString, wxICON_WARNING | wxOK);
+        msg_dlg.ShowModal();
+        return;
+    }
+    const double factor = flow_wall_factor(width, layer, thickness);
+    std::vector<double> values = opt->values;
+    for (double& v : values)
+        v = std::round(v * factor * 1000.) / 1000.;
+    auto& preset = wxGetApp().preset_bundle->filaments.get_edited_preset();
+    preset.config.set_key_value("filament_flow_ratio", new ConfigOptionFloatsNullable(values));
+    m_plater->refresh_filament_tab();
+    MessageDialog msg_dlg(nullptr, wxString::Format(_L("Flow ratio set to %.3f in \"%s\". Save the filament preset to keep it."),
+                                                    values.front(), wxString::FromUTF8(preset.name.c_str())), wxEmptyString, wxICON_INFORMATION | wxOK);
+    msg_dlg.ShowModal();
+    EndModal(wxID_OK);
+}
+
+void Flow_Wall_Dlg::on_dpi_changed(const wxRect& suggested_rect)
 {
     this->Refresh();
     Fit();

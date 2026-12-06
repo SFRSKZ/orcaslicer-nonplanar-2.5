@@ -146,6 +146,27 @@ protected:
     Plater* m_plater;
 };
 
+// OrcaSlicer Nonplanar: flow ratio from the measured thickness of a single wall.
+class Flow_Wall_Dlg : public DPIDialog
+{
+public:
+    Flow_Wall_Dlg(wxWindow* parent, wxWindowID id, Plater* plater);
+    void on_dpi_changed(const wxRect& suggested_rect) override;
+
+protected:
+    bool read_inputs(double& width, double& layer, double& thickness, double& spread) const;
+    void update_result();
+    void on_create(wxCommandEvent& event);
+    void on_apply(wxCommandEvent& event);
+
+    TextInput*    m_tiWidth;
+    TextInput*    m_tiLayer;
+    TextInput*    m_tiSide[4];
+    wxStaticText* m_stCurrent;
+    wxStaticText* m_stResult;
+    Plater*       m_plater;
+};
+
 class Input_Shaping_Freq_Test_Dlg : public DPIDialog
 {
 public:

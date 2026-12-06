@@ -3703,6 +3703,10 @@ void MainFrame::init_menubar_as_editor()
     append_menu_item(m_topbar->GetCalibMenu(), wxID_ANY, _L("Flow ratio"), _L("Flow Rate Calibration"),
         [this](wxCommandEvent&) { run_calibration(CalibKind::FlowRatio); }, "", nullptr,
         [this]() {return m_plater->is_view3D_shown();; }, this);
+    // OrcaSlicer Nonplanar: flow ratio from a single wall
+    append_menu_item(m_topbar->GetCalibMenu(), wxID_ANY, _L("Flow ratio: single wall"), _L("Flow ratio: single wall"),
+        [this](wxCommandEvent&) { Flow_Wall_Dlg dlg((wxWindow*)this, wxID_ANY, m_plater); dlg.ShowModal(); }, "", nullptr,
+        [this]() {return m_plater->is_view3D_shown();; }, this);
 
     // Retraction
     append_menu_item(m_topbar->GetCalibMenu(), wxID_ANY, _L("Retraction"), _L("Retraction"),
@@ -3816,6 +3820,10 @@ void MainFrame::init_menubar_as_editor()
     // ORCA: Flow rate (Wizard Dialog)
     append_menu_item(calib_menu, wxID_ANY, _L("Flow ratio"), _L("Flow Rate Calibration"),
         [this](wxCommandEvent&) { run_calibration(CalibKind::FlowRatio); }, "", nullptr,
+        [this]() {return m_plater->is_view3D_shown();; }, this);
+    // OrcaSlicer Nonplanar: flow ratio from a single wall
+    append_menu_item(calib_menu, wxID_ANY, _L("Flow ratio: single wall"), _L("Flow ratio: single wall"),
+        [this](wxCommandEvent&) { Flow_Wall_Dlg dlg((wxWindow*)this, wxID_ANY, m_plater); dlg.ShowModal(); }, "", nullptr,
         [this]() {return m_plater->is_view3D_shown();; }, this);
 
     // Retraction

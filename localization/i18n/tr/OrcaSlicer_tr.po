@@ -39300,3 +39300,60 @@ msgstr "Beş iki renkli disk (gövde 1. filament, sembol 2. filament), her biri 
 
 msgid "Please input valid values:\n-0.03 <= height offset of disc 1\nstep > 0\nheight offset of disc 5 <= 0.05"
 msgstr "Geçerli değerler gir:\n-0.03 <= 1. diskin yükseklik payı\nadım > 0\n5. diskin yükseklik payı <= 0.05"
+
+msgid "Flow ratio: single wall"
+msgstr "Akış oranı: tek duvar"
+
+msgid "Wall width: "
+msgstr "Duvar genişliği: "
+
+msgid "Layer height: "
+msgstr "Katman yüksekliği: "
+
+msgid "Front: "
+msgstr "Ön: "
+
+msgid "Right: "
+msgstr "Sağ: "
+
+msgid "Back: "
+msgstr "Arka: "
+
+msgid "Left: "
+msgstr "Sol: "
+
+msgid "1. Test print"
+msgstr "1. Test baskısı"
+
+msgid "An open 30 x 30 x 15 mm box with a single outer wall of this width, printed with the current filament and layer height. Print it, then measure the wall on each side with a caliper, in the middle of the side and away from the seam."
+msgstr "Bu genişlikte tek dış duvarlı, üstü açık 30 x 30 x 15 mm bir kutu; seçili filament ve katman yüksekliğiyle basılır. Bas, sonra her kenarın duvarını kumpasla ölç: kenarın ortasından, dikişten uzakta."
+
+msgid "Create test print"
+msgstr "Test baskısını oluştur"
+
+msgid "2. Measured wall thickness"
+msgstr "2. Ölçülen duvar kalınlığı"
+
+msgid "Current flow ratio: %.3f (%s)"
+msgstr "Şu anki akış oranı: %.3f (%s)"
+
+msgid "Enter the measured thickness of the sides."
+msgstr "Kenarların ölçülen kalınlığını gir."
+
+msgid "Average %.3f mm  ->  new flow ratio: %.3f"
+msgstr "Ortalama %.3f mm  ->  yeni akış oranı: %.3f"
+
+msgid "The sides differ by %.2f mm. Measure again."
+msgstr "Kenarlar arasında %.2f mm fark var. Tekrar ölç."
+
+msgid "Apply flow ratio"
+msgstr "Akış oranını uygula"
+
+msgid "Please input a valid wall width and layer height."
+msgstr "Geçerli bir duvar genişliği ve katman yüksekliği gir."
+
+msgid "Please input the measured thickness of at least one side."
+msgstr "En az bir kenarın ölçülen kalınlığını gir."
+
+msgid "Flow ratio set to %.3f in \"%s\". Save the filament preset to keep it."
+msgstr "Akış oranı %.3f yapıldı (\"%s\"). Kalıcı olması için filament ön ayarını kaydet."

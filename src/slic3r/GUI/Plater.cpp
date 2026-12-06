@@ -17874,6 +17874,48 @@ void Plater::calib_nonplanar_ironing(double start, double step)
     changed_objects(object_idx);
 }
 
+// OrcaSlicer Nonplanar: flow ratio from a single wall. A 30 x 30 x 15 mm open box with one outer wall
+// of a known width; the measured wall thickness gives the flow ratio (Flow_Wall_Dlg).
+void Plater::refresh_filament_tab()
+{
+    if (Tab* tab = wxGetApp().get_tab(Preset::TYPE_FILAMENT)) {
+        tab->update_dirty();
+        tab->reload_config();
+    }
+}
+
+void Plater::calib_flow_wall(double width)
+{
+    if (new_project(false, false, _L("Flow ratio: single wall")) == wxID_CANCEL)
+        return;
+    wxGetApp().mainframe->select_tab(TAB_ID_PREPARE);
+    const Vec2d center = p->bed.build_volume().bed_center();
+
+    Model tmp;
+    ModelObject *object = tmp.add_object();
+    object->name = (boost::format("flow-wall-%1$.2f") % width).str();
+    TriangleMesh box = make_cube(30., 30., 15.);
+    box.translate(-15.f, -15.f, 0.f);
+    ModelVolume *volume = object->add_volume(std::move(box));
+    volume->name = object->name;
+    auto &c = object->config;
+    c.set_key_value("wall_loops", new ConfigOptionInt(1));
+    c.set_key_value("alternate_extra_wall", new ConfigOptionBool(false));
+    c.set_key_value("top_shell_layers", new ConfigOptionInt(0));
+    c.set_key_value("bottom_shell_layers", new ConfigOptionInt(1));
+    c.set_key_value("sparse_infill_density", new ConfigOptionPercent(0));
+    c.set_key_value("detect_thin_wall", new ConfigOptionBool(false));
+    c.set_key_value("outer_wall_line_width", new ConfigOptionFloatOrPercent(width, false));
+    c.set_key_value("use_nonplanar_layers", new ConfigOptionBool(false));
+    c.set_key_value("brim_type", new ConfigOptionEnum<BrimType>(btNoBrim));
+    ModelInstance *instance = object->add_instance();
+    instance->set_offset(Vec3d(center.x(), center.y(), 0.));
+
+    ModelObjectPtrs objects{ object };
+    p->load_model_objects(objects);
+    changed_objects({ 0 });
+}
+
 void Plater::calib_VFA(const Calib_Params& params)
 {
     const auto calib_vfa_name = _L("VFA test");
