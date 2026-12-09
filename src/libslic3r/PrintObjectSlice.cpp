@@ -32,6 +32,8 @@
 #include "Polygon.hpp"
 #include "Print.hpp"
 #include "BeltTransform.hpp"
+#include <chrono>
+#include <cstdio>
 #include "BeltSliceStrategy.hpp"
 #include "Geometry.hpp"
 //BBS
@@ -888,6 +890,22 @@ void groupingVolumesForBrim(PrintObject* object, LayerPtrs& layers, int firstLay
 // 5) Applies size compensation (offsets the slices in XY plane)
 // 6) Replaces bad slices by the slices reconstructed from the upper/lower layer
 // Resulting expolygons of layer regions are marked as Internal.
+
+void np_prof(const char *tag, long long n = -1);
+// NONPLANAR_PROF=<file>: append the time of each step of the nonplanar surface search (profiling).
+void np_prof(const char *tag, long long n)
+{
+    static const char *path = std::getenv("NONPLANAR_PROF");
+    if (path == nullptr) return;
+    static auto last = std::chrono::steady_clock::now();
+    const auto now = std::chrono::steady_clock::now();
+    if (FILE *f = std::fopen(path, "a")) {
+        std::fprintf(f, "%-28s %9.3f s  n=%lld\n", tag, std::chrono::duration<double>(now - last).count(), n);
+        std::fclose(f);
+    }
+    last = std::chrono::steady_clock::now();
+}
+
 void PrintObject::slice()
 {
     if (! this->set_started(posSlice))
@@ -1083,6 +1101,7 @@ PrintObject::find_nonplanar_surfaces()
                                             "Disable one of them for this object."));
 
     BOOST_LOG_TRIVIAL(info) << "Find nonplanar surfaces - start";
+    np_prof("start");
 
     // Target surfaces of all volumes of this object.  Each volume used to
     // overwrite the list of the previous one.
@@ -1108,6 +1127,7 @@ PrintObject::find_nonplanar_surfaces()
             TriangleMesh tmesh = (*it)->mesh();
             tmesh.transform(this->trafo_centered() * (*it)->get_matrix(), true);
             AABBMesh mesh(tmesh, true);
+            np_prof("mesh + AABB", (long long)tmesh.its.indices.size());
             std::map<int, NonplanarFacet> facets;
             // Facets steeper than the nonplanar angle but still part of the edge fillet.
             // They are kept apart from `facets`: they only serve as projection targets
@@ -1157,11 +1177,13 @@ PrintObject::find_nonplanar_surfaces()
                 }
             }
 
+            np_prof("facet scan", (long long)facets.size());
             // create nonplanar surface from facets
             NonplanarSurface nf = NonplanarSurface(facets);
 
             // group surfaces of this volume; appended to the object below
             NonplanarSurfaces volume_surfaces = nf.group_surfaces();
+            np_prof("group_surfaces", (long long)volume_surfaces.size());
 
             // Attach every rim facet to the surface that owns an adjacent shallow facet.
             // Adjacency (not grouping) keeps the surface count and stable_id independent
@@ -1263,36 +1285,30 @@ PrintObject::find_nonplanar_surfaces()
             }
 #endif
 
-            // check for surfaces that are actually flat
-            for (NonplanarSurfaces::iterator it = volume_surfaces.begin(); it!=volume_surfaces.end();) {
-                if((*it).stats.min.z == (*it).stats.max.z) {
-                    BOOST_LOG_TRIVIAL(trace) << "Find nonplanar surfaces - deleted one surface with same min/max Z height";
-                    it = volume_surfaces.erase(it);
-                } else {
-                    it++;
-                }
+            np_prof("rim + fallback rebuild");
+            // Flat surfaces, surfaces taller than the maximum printing height and surfaces with too
+            // small an area are dropped.  One pass: erasing them one by one from the vector moved
+            // every later surface each time (thousands of tiny surfaces on a fine mesh).
+            {
+                const float max_height = float(m_config.nonplanar_layers_height.value);
+                volume_surfaces.erase(std::remove_if(volume_surfaces.begin(), volume_surfaces.end(), [max_height](NonplanarSurface &s) {
+                    if (s.stats.min.z == s.stats.max.z) {
+                        BOOST_LOG_TRIVIAL(trace) << "Find nonplanar surfaces - deleted one surface with same min/max Z height";
+                        return true;
+                    }
+                    if (s.check_max_printing_height(max_height)) {
+                        BOOST_LOG_TRIVIAL(trace) << "Find nonplanar surfaces - deleted one surface due to max printing height constraint";
+                        return true;
+                    }
+                    if (s.check_surface_area()) {
+                        BOOST_LOG_TRIVIAL(trace) << "Find nonplanar surfaces - deleted one surface due to print area too small";
+                        return true;
+                    }
+                    return false;
+                }), volume_surfaces.end());
             }
 
-            // check if surfaces maintain maximum printing height, if not, erase it
-            for (NonplanarSurfaces::iterator it = volume_surfaces.begin(); it!=volume_surfaces.end();) {
-                if((*it).check_max_printing_height(m_config.nonplanar_layers_height.value)) {
-                    BOOST_LOG_TRIVIAL(trace) << "Find nonplanar surfaces - deleted one surface due to max printing height constraint";
-                    it = volume_surfaces.erase(it);
-                }else {
-                    it++;
-                }
-            }
-
-            // check if surfaces area is not too small
-            for (NonplanarSurfaces::iterator it = volume_surfaces.begin(); it!=volume_surfaces.end();) {
-                if((*it).check_surface_area()) {
-                    BOOST_LOG_TRIVIAL(trace) << "Find nonplanar surfaces - deleted one surface due to print area too small";
-                    it = volume_surfaces.erase(it);
-                }else {
-                    it++;
-                }
-            }
-
+            np_prof("flat/height/area checks", (long long)volume_surfaces.size());
             // check if surfaces areas collide
             for (NonplanarSurfaces::iterator it = volume_surfaces.begin(); it!=volume_surfaces.end();) {
                 if(check_nonplanar_collisions((*it))) {
@@ -1303,6 +1319,7 @@ PrintObject::find_nonplanar_surfaces()
                 }
             }
 
+            np_prof("collision checks", (long long)volume_surfaces.size());
             // surfaces that failed in an earlier attempt of this slice are printed planar
             const std::string volume_name = (*it)->name;
             for (NonplanarSurfaces::iterator it = volume_surfaces.begin(); it != volume_surfaces.end();) {
@@ -1344,6 +1361,7 @@ PrintObject::find_nonplanar_surfaces()
         }
     }
 
+    np_prof("end");
     BOOST_LOG_TRIVIAL(info) << "Find nonplanar surfaces - end";
 }
 

@@ -50,8 +50,10 @@ class NonplanarSurface
     // Model volume whose top this surface is (ObjectID value, compared only); 0 = unknown.
     // Its shells are taken only from the regions of that volume (PrintObject::detect_nonplanar_surfaces).
     size_t source_volume_id = 0;
-    NonplanarSurface() {};
-    ~NonplanarSurface() {};
+    // No user-declared destructor: it would suppress the move constructor and move assignment,
+    // and every push_back / erase on a vector of surfaces would copy their facet maps
+    // (6339 small surfaces of a 1.7M-triangle mesh: about a minute per search).
+    NonplanarSurface() = default;
     NonplanarSurface(std::map<int, NonplanarFacet> &_mesh);
     bool operator==(const NonplanarSurface& other) const;
     void calculate_stats();

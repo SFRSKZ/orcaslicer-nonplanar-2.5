@@ -2,6 +2,8 @@
 #include "Exception.hpp"
 
 #include <algorithm>
+#include <unordered_map>
+#include <vector>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -160,31 +162,46 @@ NonplanarSurface::debug_output()
 NonplanarSurfaces
 NonplanarSurface::group_surfaces()
 {
-    // Splits off one connected group per round.  This used to recurse once per
-    // group and overflowed the stack on meshes with thousands of small groups;
-    // the result keeps the order of the recursive version (last group first,
-    // this one last).
-    NonplanarSurfaces nonplanar_surfaces;
-    NonplanarSurface  rest;
-    NonplanarSurface *current = this;
-    while (! current->mesh.empty()) {
-        current->mark_neighbor_surfaces(current->mesh.begin()->first);
-        NonplanarSurface newSurface;
-        for (std::map<int, NonplanarFacet>::iterator it = current->mesh.begin(); it != current->mesh.end();) {
-            if ((*it).second.marked == false) {
-                newSurface.mesh[(*it).first] = (*it).second;
-                it = current->mesh.erase(it);
-            } else
-                ++it;
+    // Connected groups of facets (neighbours across an edge), found in one pass.  The order is
+    // the one of the earlier versions, which stable ids depend on: groups ordered by their
+    // smallest facet id, largest first.  The earlier version split off one group per round
+    // and walked all remaining facets each time, which is quadratic in the number of groups
+    // (6339 groups of a 1.7M-triangle mesh: half a minute).
+    std::unordered_map<int, int> group_of;
+    group_of.reserve(this->mesh.size());
+    std::vector<std::vector<int>> groups;
+    std::vector<int> todo;
+    for (const auto &entry : this->mesh) {
+        if (group_of.count(entry.first))
+            continue;
+        const int g = int(groups.size());
+        groups.emplace_back();
+        group_of.emplace(entry.first, g);
+        todo.assign(1, entry.first);
+        while (! todo.empty()) {
+            const int id = todo.back();
+            todo.pop_back();
+            groups[g].push_back(id);
+            const NonplanarFacet &facet = this->mesh.find(id)->second;
+            for (int j = 0; j < 3; ++ j) {
+                const int n = facet.neighbor[j];
+                if (this->mesh.count(n) && group_of.emplace(n, g).second)
+                    todo.push_back(n);
+            }
         }
-        current->calculate_stats();
-        nonplanar_surfaces.push_back(*current);
-        if (newSurface.mesh.empty())
-            break;
-        rest    = std::move(newSurface);
-        current = &rest;
     }
-    std::reverse(nonplanar_surfaces.begin(), nonplanar_surfaces.end());
+    NonplanarSurfaces nonplanar_surfaces;
+    nonplanar_surfaces.reserve(groups.size());
+    for (auto g = groups.rbegin(); g != groups.rend(); ++ g) {
+        NonplanarSurface surface;
+        for (const int id : *g) {
+            auto node = this->mesh.extract(id);
+            node.mapped().marked = true;
+            surface.mesh.insert(std::move(node));
+        }
+        surface.calculate_stats();
+        nonplanar_surfaces.push_back(std::move(surface));
+    }
     return nonplanar_surfaces;
 }
 

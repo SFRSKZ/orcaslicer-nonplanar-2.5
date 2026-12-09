@@ -3403,6 +3403,8 @@ bool Print::nonplanar_fallback(const SlicingError &error)
     return true;
 }
 
+void np_prof(const char *tag, long long n = -1);
+
 void Print::process_once(long long *time_cost_with_cache, bool use_cache)
 {
     long long start_time = 0, end_time = 0;
@@ -3586,7 +3588,9 @@ void Print::process_once(long long *time_cost_with_cache, bool use_cache)
         for (PrintObject *obj : m_objects) {
             if (need_slicing_objects.count(obj) != 0) {
                 const bool was_done = obj->is_step_done(posPerimeters);
+                np_prof("P slice");
                 obj->make_perimeters();   // slice() inside is a no-op: posSlice already DONE
+                np_prof("P perimeters");
                 hook_after(obj, was_done, posPerimeters, SlicingPipelineStepPlugin::posPerimeters);
             } else {
                 if (obj->set_started(posPerimeters)) obj->set_done(posPerimeters);
@@ -3596,6 +3600,7 @@ void Print::process_once(long long *time_cost_with_cache, bool use_cache)
             if (need_slicing_objects.count(obj) != 0) {
                 const bool was_done = obj->is_step_done(posEstimateCurledExtrusions);
                 obj->estimate_curled_extrusions();
+                np_prof("P curled");
                 hook_after(obj, was_done, posEstimateCurledExtrusions, SlicingPipelineStepPlugin::posEstimateCurledExtrusions);
             }
             else {
@@ -3612,9 +3617,11 @@ void Print::process_once(long long *time_cost_with_cache, bool use_cache)
                 // is DONE, so this is a mechanical split mirroring the slice/perimeters loop.
                 const bool prepare_was_done = obj->is_step_done(posPrepareInfill);
                 obj->prepare_infill();
+                np_prof("P prepare_infill");
                 hook_after(obj, prepare_was_done, posPrepareInfill, SlicingPipelineStepPlugin::posPrepareInfill);
                 const bool was_done = obj->is_step_done(posInfill);
                 obj->infill();
+                np_prof("P infill");
                 hook_after(obj, was_done, posInfill, SlicingPipelineStepPlugin::posInfill);
             }
             else {
@@ -3628,6 +3635,7 @@ void Print::process_once(long long *time_cost_with_cache, bool use_cache)
             if (need_slicing_objects.count(obj) != 0) {
                 const bool was_done = obj->is_step_done(posIroning);
                 obj->ironing();
+                np_prof("P ironing");
                 hook_after(obj, was_done, posIroning, SlicingPipelineStepPlugin::posIroning);
             }
             else {
@@ -3671,6 +3679,7 @@ void Print::process_once(long long *time_cost_with_cache, bool use_cache)
                 }
             }
         );
+        np_prof("P support");
         // The belt brim keeps clear of every object's layers and support layers,
         // so it runs once no support step is rebuilding them any more.
         for (PrintObject *obj : m_objects)
@@ -4075,6 +4084,7 @@ void Print::process_once(long long *time_cost_with_cache, bool use_cache)
         }
     }
 
+    np_prof("P rest (lift, wipe, skirt, simplify)");
     // Nonplanar deposition order: planned here, so that a surface the planner cannot
     // order is printed planar (Print::process()) instead of failing the G-code export.
     if (! use_cache) {
@@ -4087,6 +4097,7 @@ void Print::process_once(long long *time_cost_with_cache, bool use_cache)
                 }
     }
 
+    np_prof("P deposition order plan");
     // BBS
     bool has_adaptive_layer_height = false;
     for (PrintObject* obj : m_objects) {
@@ -4115,6 +4126,7 @@ void Print::process_once(long long *time_cost_with_cache, bool use_cache)
         }
     }
 
+    np_prof("P conflict check");
     BOOST_LOG_TRIVIAL(info) << "Slicing process finished." << log_memory_info();
 
     {
@@ -4170,7 +4182,9 @@ std::string Print::export_gcode(const std::string& path_template, GCodeProcessor
         const Vec2d imex_off = this->get_imex_slice_offset();
         gcode->set_gcode_offset_with_imex_shift(origin(0), origin(1), imex_off.x(), imex_off.y());
         try {
+            np_prof("E before export");
             gcode->do_export(this, path.c_str(), result, thumbnail_cb);
+            np_prof("E gcode export");
             break;
         } catch (const Slic3r::SlicingError &error) {
             const bool retry = attempt < 16 && this->nonplanar_fallback(error);
