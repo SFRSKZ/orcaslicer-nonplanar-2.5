@@ -168,8 +168,11 @@ std::string describe(const Sample &s, const char *what)
 
 } // namespace
 
+void np_prof(const char *tag, long long n = -1);
+
 NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const NonplanarClearanceModel &model)
 {
+    np_prof("plan begin");
     NonplanarDeferral result;
     // The plan can take minutes: honour a cancel from the GUI (otherwise the
     // GUI waits for the whole plan after its stop button was pressed).
@@ -418,6 +421,7 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
             }
     };
     auto i_is_conformal = [&](int i) { return size_t(i) >= first_conformal; };
+    np_prof("plan setup samples", (long long)all.size());
 
     // Emission units.  A conformal shell (home layer, target surface, shell
     // offset) is one unit: its beads keep the order of the unplanned export.
@@ -488,6 +492,7 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
     struct CellGroup { int unit; double zmax; int begin, end; };
     std::vector<std::vector<CellGroup>> cell_groups(coarse.cell_count());
     std::vector<int> cell_samples;
+    std::vector<int> cell_order, cell_start;    // samples by (cell, -z, index); start of each cell
     // Units under the toolhead boxes at sample t that follow unit u (exact:
     // blocks() decides per sample; the rings are visited separately).
     auto collect_box_dependents = [&](int t, int u, std::vector<int> &out, const std::vector<char> *only,
@@ -614,6 +619,7 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
     size_t dropped_edges = 0;
     for (int attempt = 0;; ++ attempt) {
         throw_if_canceled();
+        np_prof("plan attempt", attempt);
         // Units.
         {
             old_members = std::move(members);
@@ -633,6 +639,13 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
                 // Contiguous edge samples of one path form one run.
                 if (edge_level[i] > 0 && ! (i > 0 && all[i - 1].path == all[i].path && edge_level[i - 1] > 0))
                     ++ edge_run;
+                // A whole-unit sample of the same path (and height band) as the
+                // previous one has the same key: skip the map lookup.
+                if (i > 0 && edge_level[i] == 0 && edge_level[i - 1] == 0 && all[i - 1].path == all[i].path &&
+                    earliest[i] == earliest[i - 1]) {
+                    unit_of[i] = unit_of[i - 1];
+                    continue;
+                }
                 if (edge_level[i] > 0) {
                     const auto key = std::make_tuple(edge_run, edge_level[i], long(all[i].s / chunk_length(edge_level[i])));
                     unit_of[i] = chunks.try_emplace(key, next).first->second;
@@ -661,23 +674,43 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
             for (std::vector<CellGroup> &groups : cell_groups)
                 groups.clear();
             {
-                // Within a group: descending height (the box test stops below its bound).
-                std::vector<std::tuple<int, int, double, int>> order;
-                order.reserve(all.size());
-                for (size_t i = 0; i < all.size(); ++ i)
-                    order.emplace_back(coarse_key(all[i].x, all[i].y), unit_of[i], - all[i].z, int(i));
-                std::sort(order.begin(), order.end());
-                cell_samples.resize(order.size());
-                for (size_t k = 0; k < order.size(); ++ k) {
-                    cell_samples[k] = std::get<3>(order[k]);
-                    const double z = all[size_t(cell_samples[k])].z;
-                    std::vector<CellGroup> &groups = cell_groups[std::get<0>(order[k])];
-                    if (k > 0 && std::get<0>(order[k - 1]) == std::get<0>(order[k]) && std::get<1>(order[k - 1]) == std::get<1>(order[k])) {
-                        groups.back().zmax = std::max(groups.back().zmax, z);
-                        groups.back().end  = int(k) + 1;
-                    } else
-                        groups.push_back({ std::get<1>(order[k]), z, int(k), int(k) + 1 });
+                // Samples by (cell, unit, descending height, index); within a group
+                // the box test stops below its bound.  Cells and heights never
+                // change: sorted once, then each attempt only stable-sorts every
+                // cell by unit (a full sort of all samples took seconds per attempt).
+                if (cell_start.empty()) {
+                    std::vector<std::tuple<int, double, int>> order;
+                    order.reserve(all.size());
+                    for (size_t i = 0; i < all.size(); ++ i)
+                        order.emplace_back(coarse_key(all[i].x, all[i].y), - all[i].z, int(i));
+                    std::sort(order.begin(), order.end());
+                    cell_order.resize(order.size());
+                    cell_start.assign(coarse.cell_count() + 1, 0);
+                    for (size_t k = 0; k < order.size(); ++ k) {
+                        cell_order[k] = std::get<2>(order[k]);
+                        ++ cell_start[size_t(std::get<0>(order[k])) + 1];
+                    }
+                    for (size_t c = 0; c + 1 < cell_start.size(); ++ c)
+                        cell_start[c + 1] += cell_start[c];
                 }
+                cell_samples = cell_order;
+                tbb::parallel_for(tbb::blocked_range<size_t>(0, coarse.cell_count()), [&](const tbb::blocked_range<size_t> &range) {
+                    for (size_t c = range.begin(); c < range.end(); ++ c) {
+                        std::vector<CellGroup> &groups = cell_groups[c];
+                        const int b = cell_start[c], e = cell_start[c + 1];
+                        std::stable_sort(cell_samples.begin() + b, cell_samples.begin() + e,
+                            [&](int x, int y) { return unit_of[size_t(x)] < unit_of[size_t(y)]; });
+                        for (int k = b; k < e; ++ k) {
+                            const int u = unit_of[size_t(cell_samples[size_t(k)])];
+                            const double z = all[size_t(cell_samples[size_t(k)])].z;
+                            if (k > b && groups.back().unit == u) {
+                                groups.back().zmax = std::max(groups.back().zmax, z);
+                                groups.back().end  = k + 1;
+                            } else
+                                groups.push_back({ u, z, k, k + 1 });
+                        }
+                    }
+                });
             }
             // Carry the dependents of unchanged units over (old -> new unit ids).
             raw.assign(size_t(next), {});
@@ -709,6 +742,7 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
                 raw_known[size_t(u)] = 1;
             }
         }
+        np_prof("plan units built", (long long)members.size());
         // Units that must be printed after unit u: material obstructing the
         // tool at u's samples, and material resting on them.
         // Fresh: every unit; pending: only the changed units (the others are
@@ -848,15 +882,23 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
             }
         }
 
-        // Compute the dependents of every unit up front: each collection uses its
-        // own marker buffer, so the units are independent and the walk below only
-        // reads the lists.  (On attempts after a refinement the carried lists are
-        // used instead; see dependents_of.)
+        if (attempt == 0) np_prof("plan early check");
+        // Compute the dependents of the conformal shells up front, in parallel:
+        // each collection uses its own marker buffer.  Planar units are left to
+        // dependents_of(): the walk below starts from the shells and reaches a
+        // planar unit only when it has to move, so most are never asked for (on
+        // a 30M-sample model all units took about 5 minutes).  On attempts after
+        // a refinement the carried lists are used instead; see dependents_of.
         if (attempt == 0) {
-            tbb::parallel_for(tbb::blocked_range<int>(0, int(members.size())), [&](const tbb::blocked_range<int> &range) {
+            std::vector<int> shell_units;
+            for (int u = 0; u < int(members.size()); ++ u)
+                if (i_is_conformal(members[size_t(u)].front()))
+                    shell_units.push_back(u);
+            tbb::parallel_for(tbb::blocked_range<int>(0, int(shell_units.size())), [&](const tbb::blocked_range<int> &range) {
                 std::vector<int> mark(members.size(), -1);
-                for (int u = range.begin(); u < range.end(); ++ u) {
-                    if ((u & 31) == 0)
+                for (int k = range.begin(); k < range.end(); ++ k) {
+                    const int u = shell_units[size_t(k)];
+                    if ((k & 31) == 0)
                         throw_if_canceled();
                     std::vector<int> list;
                     collect_dependents(u, false, list, mark);
@@ -871,6 +913,8 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
             if (verify_dependents) {
                 size_t bad = 0;
                 for (int u = 0; u < int(members.size()); ++ u) {
+                    if (! raw_known[size_t(u)])
+                        continue;
                     std::vector<int> fresh, mark(members.size(), -1);
                     collect_dependents(u, false, fresh, mark);
                     std::sort(fresh.begin(), fresh.end());
@@ -883,6 +927,7 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
             }
         }
 
+        np_prof("plan early+deps");
         std::vector<int> parent(members.size(), -1);
         std::vector<int> worklist;
         std::vector<int> cycle;
@@ -916,6 +961,7 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
                 worklist.push_back(v);
             }
         }
+        np_prof("plan walk, cycle", (long long)cycle.size());
         if (cycle.empty())
             break;
         if (! banded) {
@@ -1065,6 +1111,7 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
                         i_is_conformal(members[size_t(c)].front()) ? "conformal shell" : "planar material"));
             break;
         }
+        np_prof("plan refine, refined", (long long)refined_units * 100000 + (long long)dropped_edges);
         BOOST_LOG_TRIVIAL(info) << "Nonplanar deposition order: cycle of " << cycle.size()
             << " units resolved by refining wall loops or dropping marginal access edges (attempt " << attempt + 1 << ")";
     }
