@@ -5260,8 +5260,8 @@ void PrintConfigDef::init_fff_params()
     def->category = L("Quality");
     def->tooltip = L("Generate nonplanar layers on top of the object. Top surfaces of the object are then printed at 50 mm/s at most.");
     def->mode = comAdvanced;
-    // Nonplanar build: on by default with the A1 mini limits below (user decision 2026-10-23).
-    def->set_default_value(new ConfigOptionBool(true));
+    // Off by default (decision 2026-12-10): switched on per print or per object.
+    def->set_default_value(new ConfigOptionBool(false));
 
     def = this->add("nonplanar_layers_angle", coFloat);
     def->label = L("Maximum nonplanar angle");
