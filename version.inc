@@ -7,13 +7,9 @@ set(SLIC3R_APP_KEY "OrcaSlicer")
 if(NOT DEFINED BBL_INTERNAL_TESTING)
 set(BBL_INTERNAL_TESTING "0")
 endif()
-<<<<<<< HEAD
-set(SoftFever_VERSION "2.5.0")
+set(SoftFever_VERSION "2.5.3")
 # OrcaSlicer Nonplanar release (shown in About and in the G-code header).
 set(ORCA_NONPLANAR_VERSION "v16")
-=======
-set(SoftFever_VERSION "2.5.3")
->>>>>>> 40c05129f566f3aef354ef4f9a6b3761fc678365
 string(REGEX MATCH "^([0-9]+)\\.([0-9]+)\\.([0-9]+)"
        SoftFever_VERSION_MATCH ${SoftFever_VERSION})
 set(ORCA_VERSION_MAJOR ${CMAKE_MATCH_1})
