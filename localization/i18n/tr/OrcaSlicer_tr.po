@@ -3,7 +3,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Orca Slicer\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-06 11:31-0600\n"
+"POT-Creation-Date: 2026-11-28 14:21+0800\n"
 "PO-Revision-Date: 2026-08-21 23:18+0300\n"
 "Last-Translator: GlauTech\n"
 "Language-Team: \n"
@@ -1088,8 +1088,10 @@ msgstr "Kesildikten sonra"
 msgid "Cut to parts"
 msgstr "Parçalara ayır"
 
-msgid "Reset cutting plane and remove connectors"
-msgstr "Kesme düzlemini sıfırlayın ve bağlayıcıları çıkarın"
+# AI Translated
+#. TRN: Part assignments are the upper/lower cut groups changed by right-clicking parts.
+msgid "Reset the cutting plane, remove connectors, and clear part assignments."
+msgstr "Kesme düzlemini sıfırlayın, bağlayıcıları çıkarın ve parça atamalarını temizleyin."
 
 # AI Translated
 msgid "Reset Cut"
@@ -5702,6 +5704,11 @@ msgstr "Bu ayarı kullanmak için Döngüsel takım değişimi sıralamasını s
 msgid "Enable the prime tower and either disable purging in the prime tower or disable single extruder multimaterial mode."
 msgstr "Prime kulesini etkinleştirin ve ya prime kulesinde temizlemeyi ya da tek ekstruder çoklu malzeme modunu kapatın."
 
+# AI Translated
+# Needs human review: The glossary cell for Prime tower / Wipe tower is unsettled; this follows the catalog's existing wording.
+msgid "The Type 1 prime tower takes the prime volume from each filament, on its Multimaterial page."
+msgstr "Tip 1 prime kulesi, ana hacmi her filamentin kendi Çoklu Malzeme sayfasından alır."
+
 msgid "Enable the prime tower to use this setting."
 msgstr "Bu ayarı kullanmak için prime kulesini etkinleştirin."
 
@@ -9090,6 +9097,29 @@ msgstr ""
 msgid "Error loading shaders"
 msgstr "Gölgelendiriciler yüklenirken hata oluştu"
 
+# AI Translated
+#. TRN The OpenGL context could not be made current, so nothing can be drawn in the 3D view.
+msgid "OpenGL could not be activated for the 3D view, so it cannot be shown."
+msgstr "3D görünüm için OpenGL etkinleştirilemedi, bu nedenle görüntülenemiyor."
+
+# AI Translated
+#. TRN %1% is the name of a graphics card or display adapter as Windows reports it, such as "Microsoft Basic Display Adapter".
+#, boost-format
+msgid "The window is on a display driven by \"%1%\"."
+msgstr "Pencere, \"%1%\" tarafından yönetilen bir ekranda bulunuyor."
+
+# AI Translated
+msgid "Make sure the display adapter driving this window's display is enabled and its driver is installed and up to date."
+msgstr "Bu pencerenin ekranını yöneten ekran bağdaştırıcısının etkin olduğundan ve sürücüsünün yüklü ve güncel olduğundan emin olun."
+
+# AI Translated
+msgid "If the computer has more than one graphics card, connecting the monitor to another one may help."
+msgstr "Bilgisayarda birden fazla ekran kartı varsa monitörü başka birine bağlamak işe yarayabilir."
+
+# AI Translated
+msgid "If the problem remains, close any overlay or screen capture software and try again."
+msgstr "Sorun devam ederse tüm overlay veya ekran kaydı yazılımlarını kapatın ve tekrar deneyin."
+
 msgctxt "Layers"
 msgid "Top"
 msgstr "Üst"
@@ -9418,9 +9448,8 @@ msgid "Span"
 msgstr "Span"
 
 # AI Translated
-# Needs human review: "grid" here is the role-tile grid of the IDEX/IQEX Modes editor (Printer Settings), not the Grid pattern, so it is "Izgara" rather than the glossary "Kafes"; check it reads right next to the tiles; Unsettled glossary term (⚠) "Tool (printer)": this entry uses "araç"; align it once the term is settled.
-msgid "Drives every sliced path. Always tool 0 — use Tool 0 Position above to choose which corner of the bed it occupies. It cannot be moved from the grid."
-msgstr "Tüm dilimlenmiş yolları yürütür. Her zaman araç 0'dır — yatağın hangi köşesinde bulunacağını seçmek için yukarıdaki Araç 0 Konumu ayarını kullanın. Izgarada yeri değiştirilemez."
+msgid "Drives every sliced path. Always tool 1 — use Tool 1 Position above to choose which corner of the bed it occupies. It cannot be moved from the grid."
+msgstr "Tüm dilimlenmiş yolları yürütür. Her zaman araç 1'dir — yatağın hangi köşesinde bulunacağını seçmek için yukarıdaki Araç 1 Konumu ayarını kullanın. Izgarada yeri değiştirilemez."
 
 # AI Translated
 msgid "Follows the Primary at the firmware level, printing the same paths offset into its own zone."
@@ -13325,6 +13354,9 @@ msgstr "Filament Bitiş G-code"
 msgid "Wipe tower parameters"
 msgstr "Silme Kulesi Parametreleri"
 
+msgid "Prime volume"
+msgstr "Ana hacim"
+
 msgid "Multi Filament"
 msgstr "Çoklu Filament"
 
@@ -13390,6 +13422,16 @@ msgstr "Seçili yazıcı bölme sıcaklığı kontrolünü desteklemiyor."
 
 msgid "Set nonzero volumetric speed coefficients before enabling adaptive volumetric speed."
 msgstr "Uyarlanabilir hacimsel hızı etkinleştirmeden önce sıfırdan farklı hacimsel hız katsayıları ayarlayın."
+
+# AI Translated
+# Needs human review: The glossary cell for Prime tower / Wipe tower is unsettled; this follows the catalog's existing wording.
+msgid "Select wipe tower Type 1 in the printer settings to use this setting."
+msgstr "Bu ayarı kullanmak için yazıcı ayarlarında \"Temizleme kulesi tipi\" için \"Tip 1\" seçin."
+
+# AI Translated
+# Needs human review: The glossary cell for Prime tower / Wipe tower is unsettled; this follows the catalog's existing wording.
+msgid "Select wipe tower Type 1 on a printer whose extruder holds more than one nozzle to use this setting."
+msgstr "Bu ayarı kullanmak için ekstruderinde birden fazla nozul bulunan bir yazıcıda \"Temizleme kulesi tipi\" için \"Tip 1\" seçin."
 
 msgid "Enable multitool ramming to edit this setting."
 msgstr "Bu ayarı düzenlemek için çoklu takım ramming'ini etkinleştirin."
@@ -13873,6 +13915,12 @@ msgid "XHF"
 msgstr "EYA"
 
 # AI Translated
+#. TRN Printer settings extruder tab: the extruder's name, e.g. "Extruder 2", and its nozzle flow tag, e.g. "HF".
+#, c-format, boost-format
+msgid "%s: %s"
+msgstr "%s: %s"
+
+# AI Translated
 msgid "No modifications need to be copied."
 msgstr "Kopyalanması gereken değişiklik yok."
 
@@ -13889,6 +13937,12 @@ msgstr "%s parametrelerini değiştir"
 #, c-format, boost-format
 msgid "Do you want to modify the following parameters of the %s to that of the %s?"
 msgstr "%s öğesinin aşağıdaki parametrelerini %s öğesininkilerle değiştirmek istiyor musunuz?"
+
+# AI Translated
+#. TRN %1% is the extruder (or nozzle variant) the values are copied from, %2% the list of those they are copied to, as the switch names them, e.g. "T2 HF, T3 HF".
+#, boost-format
+msgid "Do you want to copy the following parameters of %1% to %2%?"
+msgstr "%1% öğesinin aşağıdaki parametrelerini %2% öğesine kopyalamak istiyor musunuz?"
 
 msgid "Click to reset current value and attach to the global value."
 msgstr "Geçerli değeri sıfırlamak ve genel değere eklemek için tıklayın."
@@ -14037,6 +14091,18 @@ msgid ""
 msgstr ""
 "\n"
 "Değiştirdiğiniz ön ayar değerlerini atabilir veya değiştirilen değerleri yeni projeye aktarmayı seçebilirsiniz"
+
+# AI Translated
+msgid "Click the compare button to see the full value."
+msgstr "Değerin tamamını görmek için karşılaştır düğmesine tıklayın."
+
+# AI Translated
+msgid "Process settings"
+msgstr "İşlem ayarları"
+
+# AI Translated
+msgid "Compare the full values"
+msgstr "Değerlerin tamamını karşılaştır"
 
 msgid "Extruder count"
 msgstr "Ekstruder sayısı"
@@ -14780,10 +14846,6 @@ msgstr "CA sertifika dosyasını aç"
 msgid "HTTPS CA file is optional. It is only needed if you use HTTPS with a self-signed certificate."
 msgstr "HTTPS CA dosyası isteğe bağlıdır. Yalnızca HTTPS'yi kendinden imzalı bir sertifikayla kullanıyorsanız gereklidir."
 
-# AI Translated
-msgid "This system uses HTTPS certificates from the system Certificate Store or Keychain. To use a custom CA file, import it there."
-msgstr "Bu sistem, sistem Sertifika Deposu veya Anahtar Zincirindeki HTTPS sertifikalarını kullanır. Özel bir CA dosyası kullanmak için onu oraya içe aktarın."
-
 msgid "Printer model"
 msgstr "Yazıcı modeli"
 
@@ -14802,6 +14864,10 @@ msgstr "Bağlan"
 
 msgid "Manual Setup"
 msgstr "Manuel Kurulum"
+
+# AI Translated
+msgid "This system uses HTTPS certificates from the system Certificate Store or Keychain. To use a custom CA file, import it there."
+msgstr "Bu sistem, sistem Sertifika Deposu veya Anahtar Zincirindeki HTTPS sertifikalarını kullanır. Özel bir CA dosyası kullanmak için onu oraya içe aktarın."
 
 msgid "IP and Access Code Verified! You may close the window"
 msgstr "IP ve Erişim Kodu Doğrulandı! Pencereyi kapatabilirsin"
@@ -15292,14 +15358,14 @@ msgstr "IDEX/IQEX paralel modlarında çok renkli baskılar, birincil aracın po
 
 # AI Translated
 # Needs human review: 'Tool' is rendered 'araç' as in the old translation; the glossary row Tool (printer) is unsettled (Takım / Araç). %1% is a list such as T0/T1.
-#. TRN %1% is a list of tools such as "T0/T1", %2% a filament number.
+#. TRN %1% is a list of tools such as "T1/T2", %2% a filament number.
 #, boost-format
 msgid "In this Span mode, colors are printed only by %1%, but filament %2% isn't routed to any tool. Use filaments routed to %1%, or switch this plate to Primary mode."
 msgstr "Bu Span modunda renkleri yalnızca %1% basar, ancak filament %2% hiçbir araca yönlendirilmemiş. %1% üzerine yönlendirilmiş filamentleri kullanın veya bu plakayı Birincil moda geçirin."
 
 # AI Translated
 # Needs human review: %1% is a list of tools such as T0/T1 and %3% a tool number; check the phrasing reads right with both substitutions.
-#. TRN %1% is a list of tools such as "T0/T1", %2% a filament number, %3% a tool number.
+#. TRN %1% is a list of tools such as "T1/T2", %2% a filament number, %3% a tool number.
 #, boost-format
 msgid "In this Span mode, colors are printed only by %1%, but filament %2% is routed to T%3%. Use filaments routed to %1%, or switch this plate to Primary mode."
 msgstr "Bu Span modunda renkleri yalnızca %1% basar, ancak filament %2%, T%3% üzerine yönlendirilmiş. %1% üzerine yönlendirilmiş filamentleri kullanın veya bu plakayı Birincil moda geçirin."
@@ -15382,6 +15448,11 @@ msgid "Prime tower is too close to the clumping detection area. There may be col
 msgstr "Prime Kulesi topaklanma algılama alanına çok yakın. Yazdırma sırasında çarpışmalar olabilir."
 
 # AI Translated
+# Needs human review: Glossary cell for Prime tower is unsettled; used the catalog's 'Prime Kulesi'.
+msgid "The extruder printable areas share no common area, so the prime tower cannot be printed.\n"
+msgstr "Ekstruderlerin yazdırılabilir alanlarının ortak bir bölgesi yok, bu nedenle Prime Kulesi yazdırılamaz.\n"
+
+# AI Translated
 # Needs human review: Glossary row Prime tower / Wipe tower is unsettled; 'Prime Kulesi' is used as in the catalog.
 msgid "Prime tower is partially outside the printable area, and it cannot be printed.\n"
 msgstr "Prime Kulesi kısmen yazdırılabilir alanın dışında ve yazdırılamaz.\n"
@@ -15397,6 +15468,21 @@ msgstr "Geçersiz önerilen nozul sıcaklığı aralığı. Alt sınır, üst s�
 # AI Translated
 msgid "If you still want to print, you can enable the option in Preferences / Control / Slicing / Remove mixed temperature restriction."
 msgstr "Yine de yazdırmak istiyorsanız Tercihler / Denetim / Dilimleme / Karışık sıcaklık kısıtlamasını kaldır seçeneğini etkinleştirebilirsiniz."
+
+msgid "A prime tower requires that all objects have the same layer height."
+msgstr "Prime tower, tüm nesnelerin aynı katman yüksekliğine sahip olmasını gerektirir."
+
+msgid "A prime tower requires that all objects are printed over the same number of raft layers."
+msgstr "Ana kule, tüm nesnelerin aynı sayıda sal katmanı üzerine yazdırılmasını gerektirir."
+
+msgid "The prime tower is only supported for multiple objects if they are printed with the same support_top_z_distance."
+msgstr "Prime kulesi yalnızca aynı destek üst z mesafesi ile yazdırılırlarsa birden fazla nesne için desteklenir."
+
+msgid "A prime tower requires that all objects are sliced with the same layer height."
+msgstr "Prime tower, tüm nesnelerin aynı katman yüksekliğinde dilimlenmesini gerektirir."
+
+msgid "The prime tower is only supported if all objects have the same variable layer height."
+msgstr "Prime tower yalnızca tüm nesnelerin aynı değişken katman yüksekliğine sahip olması durumunda desteklenir."
 
 msgid "No extrusions under current settings."
 msgstr "Mevcut ayarlarda ekstrüzyon yok."
@@ -15537,21 +15623,6 @@ msgstr "Uyarlanabilir katman yüksekliği açıkken ana kule desteklenmez. Tüm 
 
 msgid "A prime tower requires any “support gap” to be a multiple of layer height."
 msgstr "Ana kule \"destek boşluğunun\" katman yüksekliğinin katı olmasını gerektirir."
-
-msgid "A prime tower requires that all objects have the same layer height."
-msgstr "Prime tower, tüm nesnelerin aynı katman yüksekliğine sahip olmasını gerektirir."
-
-msgid "A prime tower requires that all objects are printed over the same number of raft layers."
-msgstr "Ana kule, tüm nesnelerin aynı sayıda sal katmanı üzerine yazdırılmasını gerektirir."
-
-msgid "The prime tower is only supported for multiple objects if they are printed with the same support_top_z_distance."
-msgstr "Prime kulesi yalnızca aynı destek üst z mesafesi ile yazdırılırlarsa birden fazla nesne için desteklenir."
-
-msgid "A prime tower requires that all objects are sliced with the same layer height."
-msgstr "Prime tower, tüm nesnelerin aynı katman yüksekliğinde dilimlenmesini gerektirir."
-
-msgid "The prime tower is only supported if all objects have the same variable layer height."
-msgstr "Prime tower yalnızca tüm nesnelerin aynı değişken katman yüksekliğine sahip olması durumunda desteklenir."
 
 msgid "One or more object were assigned an extruder that the printer does not have."
 msgstr "Bir veya daha fazla nesneye yazıcının sahip olmadığı bir ekstruder atandı."
@@ -20420,14 +20491,12 @@ msgid "Number of independent toolheads per gantry along X. 2 for IDEX-style."
 msgstr "X boyunca portal başına bağımsız baskı kafası sayısı. IDEX tipi için 2."
 
 # AI Translated
-# Needs human review: Unsettled glossary term (⚠) "Tool (printer)": this entry uses "araç"; align it once the term is settled.
-msgid "Tool 0 Position"
-msgstr "Araç 0 Konumu"
+msgid "Tool 1 Position"
+msgstr "Araç 1 Konumu"
 
 # AI Translated
-# Needs human review: Unsettled glossary term (⚠) "Tool (printer)": this entry uses "araç"; align it once the term is settled.
-msgid "Physical position on the bed where tool T0 (index 0) is located. Determines how tool indices map to bed zones. For single-gantry setups (IDEX) only left/right matters; for dual-gantry setups (IQEX) all four corners are selectable (front = lower Y / near the operator, rear = higher Y / back of machine)."
-msgstr "T0 aracının (indeks 0) yatak üzerindeki fiziksel konumu. Araç indekslerinin yatak bölgelerine nasıl eşleneceğini belirler. Tek portallı kurulumlarda (IDEX) yalnızca sol/sağ önemlidir; çift portallı kurulumlarda (IQEX) dört köşenin tümü seçilebilir (ön = düşük Y / operatöre yakın, arka = yüksek Y / makinenin arkası)."
+msgid "Physical position on the bed where tool T1 is located. Determines how tool indices map to bed zones. For single-gantry setups (IDEX) only left/right matters; for dual-gantry setups (IQEX) all four corners are selectable (front = lower Y / near the operator, rear = higher Y / back of machine)."
+msgstr "T1 aracının yatak üzerindeki fiziksel konumu. Araç indekslerinin yatak bölgelerine nasıl eşleneceğini belirler. Tek portallı kurulumlarda (IDEX) yalnızca sol/sağ önemlidir; çift portallı kurulumlarda (IQEX) dört köşenin tümü seçilebilir (ön = düşük Y / operatöre yakın, arka = yüksek Y / makinenin arkası)."
 
 # AI Translated
 msgid "Nozzle Clearance X"
@@ -21370,9 +21439,6 @@ msgstr "Yıkama çarpanı (Hızlı mod)"
 # AI Translated
 msgid "The flush multiplier used in fast purge mode."
 msgstr "Hızlı yıkama modunda kullanılan yıkama çarpanı."
-
-msgid "Prime volume"
-msgstr "Ana hacim"
 
 msgid "This is the volume of material to prime the extruder with on the tower."
 msgstr "Kule üzerindeki ana ekstruder malzeme hacmi."
@@ -24696,6 +24762,11 @@ msgstr "Hızlandırılmış"
 # AI Translated
 msgid "Enable IFS"
 msgstr "IFS'yi etkinleştir"
+
+# AI Translated
+# Needs human review: Checkbox in the Flashforge send dialog that turns on the Creator 5 firmware's own flow calibration before the print; check the wording against the printer's own name for it.
+msgid "Flow calibration"
+msgstr "Akış kalibrasyonu"
 
 # AI Translated
 #, c-format, boost-format
@@ -28715,6 +28786,18 @@ msgid "Constraints"
 msgstr "Kısıtlamalar"
 
 # AI Translated
+msgid "No constraints yet"
+msgstr "Henüz kısıtlama yok"
+
+# AI Translated
+msgid "Zoom to selection"
+msgstr "Seçime yakınlaştır"
+
+# AI Translated
+msgid "Delete constraint"
+msgstr "Kısıtlamayı sil"
+
+# AI Translated
 msgid "Feature tree"
 msgstr "Unsur ağacı"
 
@@ -28747,10 +28830,6 @@ msgstr "Aşağı taşı"
 # AI Translated
 msgid "Show / hide"
 msgstr "Göster / gizle"
-
-# AI Translated
-msgid "Zoom to selection"
-msgstr "Seçime yakınlaştır"
 
 # AI Translated
 msgid "Check interference — find overlapping bodies"
@@ -28931,6 +29010,12 @@ msgstr[1] "%d serbestlik derecesi"
 #, c-format, boost-format
 msgid "Sketch %d"
 msgstr "Eskiz %d"
+
+# AI Translated
+#. TRN %1% is the name of the sketch being edited, as its Feature tree row shows it.
+#, boost-format
+msgid "Editing: %1%   ·   N = look normal to the plane   ·   Confirm or Cancel in the toolbar"
+msgstr "Düzenleniyor: %1%   ·   N = düzleme dik bak   ·   Araç çubuğunda Onayla veya İptal"
 
 # AI Translated
 #, c-format, boost-format
@@ -29633,8 +29718,8 @@ msgid "  ·  Esc goes back to Select"
 msgstr "  ·  Esc ile Seç aracına dönülür"
 
 # AI Translated
-msgid "  ·  click a constraint badge to remove it"
-msgstr "  ·  kaldırmak için bir kısıtlama rozetine tıklayın"
+msgid "  ·  click a constraint badge to select it"
+msgstr "  ·  seçmek için bir kısıtlama rozetine tıklayın"
 
 # AI Translated
 #, c-format, boost-format
@@ -30100,12 +30185,11 @@ msgid "Constraints (%d)"
 msgstr "Kısıtlamalar (%d)"
 
 # AI Translated
-msgid "No constraints yet"
-msgstr "Henüz kısıtlama yok"
-
-# AI Translated
-msgid "Delete constraint"
-msgstr "Kısıtlamayı sil"
+# Needs human review: Status line; check wording reads right with the constraint name.
+#. TRN Design tab status line. %1% names the selected sketch constraint, e.g. "Horizontal E0·P0 — E0·P1".
+#, boost-format
+msgid "%1% selected — Delete removes it"
+msgstr "%1% seçildi, Delete tuşu kaldırır"
 
 # AI Translated
 msgid "Constraint deleted"
@@ -38824,6 +38908,7 @@ msgid ""
 msgstr ""
 "Eğilmeyi önleyin\n"
 "ABS gibi bükülmeye yatkın malzemelere baskı yaparken, ısıtma yatağı sıcaklığının uygun şekilde arttırılmasının bükülme olasılığını azaltabileceğini biliyor muydunuz?"
+<<<<<<< HEAD
 
 # AI Translated
 #~ msgid "Subdivision mesh"
@@ -39357,3 +39442,5 @@ msgstr "En az bir kenarın ölçülen kalınlığını gir."
 
 msgid "Flow ratio set to %.3f in \"%s\". Save the filament preset to keep it."
 msgstr "Akış oranı %.3f yapıldı (\"%s\"). Kalıcı olması için filament ön ayarını kaydet."
+=======
+>>>>>>> 40c05129f566f3aef354ef4f9a6b3761fc678365
