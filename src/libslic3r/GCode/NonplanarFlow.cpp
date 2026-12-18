@@ -54,4 +54,29 @@ bool NonplanarFlowMap::below(const Vec2d &p, uint64_t shell, double &z) const
     return true;
 }
 
+double NonplanarFlowMap::gap_scale(const Vec3d &a, const Vec3d &b, uint64_t shell, double height) const
+{
+    if (m_cells.empty() || height <= 0.)
+        return 1.;
+
+    // A move may cross several planar steps. Clamp each interval before averaging
+    // so an unsupported interval cannot cancel compensation on a shallow one.
+    const Vec3d delta = b - a;
+    const int count = std::max(1, int(std::ceil(delta.head<2>().norm() / CELL)));
+    double sum = 0.;
+    for (int i = 0; i < count; ++i) {
+        const Vec3d p = a + delta * ((i + 0.5) / count);
+        double support = 0.;
+        double scale = 1.;
+        if (below(p.head<2>(), shell, support)) {
+            const double gap = p.z() - support;
+            // A taller neighbour is not the material under this bead.
+            if (gap > 0.01)
+                scale = std::clamp(gap / height, 0.3, 1.0);
+        }
+        sum += scale;
+    }
+    return sum / count;
+}
+
 } // namespace Slic3r

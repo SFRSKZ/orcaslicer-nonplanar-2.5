@@ -28,6 +28,9 @@ public:
     // Top of the material under p that belongs to another shell; false when nothing is known.
     bool below(const Vec2d &p, uint64_t shell, double &z) const;
 
+    // Mean local extrusion multiplier over a straight move, sampled at grid resolution.
+    double gap_scale(const Vec3d &a, const Vec3d &b, uint64_t shell, double height) const;
+
     // A planar layer is told apart by its height.
     static uint64_t planar_shell(double z) { return (uint64_t(1) << 62) | uint64_t(std::llround(z * 1000.)); }
     static uint64_t conformal_shell(int surface_id, float distance_to_top)

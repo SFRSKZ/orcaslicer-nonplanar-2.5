@@ -10328,17 +10328,7 @@ std::string GCode::_extrude_piece(const ExtrusionPath &path, const std::string &
                     const double line_length = (p3 - prev3).norm();
                     if (line_length < EPSILON)
                         continue;
-                    double gap_scale = 1.;
-                    if (scale_by_gap) {
-                        const Vec3d mid = 0.5 * (prev3 + p3);
-                        double support = 0.;
-                        if (m_np_flow.below(Vec2d(mid.x(), mid.y()), np_shell, support)) {
-                            const double gap = mid.z() - support;
-                            // a gap below ~0 is a neighbour's taller material, not the material under the bead
-                            if (gap > 0.01)
-                                gap_scale = std::clamp(gap / double(path.height), 0.3, 1.0);
-                        }
-                    }
+                    const double gap_scale = scale_by_gap ? m_np_flow.gap_scale(prev3, p3, np_shell, path.height) : 1.;
                     gcode += m_writer.extrude_to_xyz(p3, e_per_mm * line_length * gap_scale,
                                                      GCodeWriter::full_gcode_comment ? description : "", path.is_force_no_extrusion());
                     prev3 = p3;
