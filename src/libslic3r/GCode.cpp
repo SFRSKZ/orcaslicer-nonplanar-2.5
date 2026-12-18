@@ -4882,6 +4882,9 @@ void GCode::_do_export(Print& print, GCodeOutputStream &file, ThumbnailsGenerato
                 file.write(m_wipe_tower->finalize(*this));
         }
     }
+    // Ironing waits only for moved material, which is all written by the last layer.
+    if (! m_final_ironing.empty())
+        BOOST_LOG_TRIVIAL(error) << "Nonplanar: " << m_final_ironing.size() << " ironing paths were never written";
     // Deferred material must have been emitted in its slot.  Anything left
     // would be silently missing from the print.
     for (const auto &[key, queue] : m_deferred_extrusions)
@@ -9047,7 +9050,8 @@ std::string GCode::extrude_path(const ExtrusionPath& path, const std::string& de
     if (m_final_ironing_on && ! m_emitting_final_ironing && path.role() == erIroning && path.nonplanar_source) {
         m_final_ironing.push_back({ std::make_shared<ExtrusionPath>(path), description, speed,
             m_emitting_deferred ? m_deferred_region : m_current_region,
-            m_writer.filament() ? m_writer.filament()->id() : 0u, m_origin });
+            m_writer.filament() ? m_writer.filament()->id() : 0u, m_origin,
+            m_deferral_plan != nullptr ? m_deferral_key : std::pair<const PrintObject*, size_t>{ nullptr, 0 } });
         return std::string();
     }
     //    description += ExtrusionEntity::role_to_string(path.role());

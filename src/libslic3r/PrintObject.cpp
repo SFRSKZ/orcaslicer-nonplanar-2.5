@@ -133,8 +133,7 @@ using namespace std::literals;
 
 namespace Slic3r {
 
-// Nonplanar shells keep one outer wall width off each layer's outline, so the outer wall stays
-// planar.  NONPLANAR_PLANAR_WALL=0 turns it off (test hook).
+// Nonplanar shells reserve a planar outer wall ring where the side wall is not vertical.  NONPLANAR_PLANAR_WALL=0 turns it off (test hook).
 static bool nonplanar_planar_outer_wall()
 {
     static const bool on = [] { const char *v = std::getenv("NONPLANAR_PLANAR_WALL"); return v == nullptr || std::strcmp(v, "0") != 0; }();
@@ -2757,10 +2756,163 @@ PrintObject::detect_nonplanar_surfaces()
             // The projection is rebuilt from the mesh on every call, so compute it
             // once per surface instead of once per (shell, home layer, layer).
             const ExPolygons np_projection = nonplanar_surface.horizontal_projection();
+            // Decide once per projection island, using the unmodified outlines. The top
+            // itself can change the cross-section, so only inspect slices below the local
+            // boundary height. Keep the old ring whenever verticality cannot be established.
+            ExPolygons vertical_wall_islands;
+            if (nonplanar_planar_outer_wall()) {
+                double shell_depth = 0.;
+                for (int shell = 0; shell < region.config().top_shell_layers; ++shell) {
+                    auto home = std::find_if(m_layers.rbegin(), m_layers.rend(), [&](const Layer *l) {
+                        return l->slice_z <= nonplanar_surface.stats.max.z - shell_depth;
+                    });
+                    if (home == m_layers.rend())
+                        break;
+                    shell_depth += (*home)->height;
+                }
+                const double tolerance = scale_(0.05); // The projection sits up to ~0.025 mm outside the outline.
+                for (const ExPolygon &island : np_projection) {
+                    bool vertical = shell_depth > 0.;
+                    // A top edge that changes height a lot along the wall (ramp-np: 3.5 mm) makes the shells
+                    // pile up there.  A gently varying edge (rounded corners, a wave or bumps of a logo
+                    // reaching the outline, about 0.6 mm) keeps the wall vertical; with the ring there the
+                    // shells ended in stair steps along the outline.  Ramps rising up to 3 mm along the
+                    // wall did not pile up without the ring, so 1 mm leaves a margin.
+                    // NONPLANAR_VERTICAL_EDGE_RANGE=<mm> overrides the limit (test hook).
+                    double edge_min = 1e9, edge_max = -1e9;
+                    Points samples = island.contour.equally_spaced_points(scale_(0.25));
+                    samples.insert(samples.end(), island.contour.points.begin(), island.contour.points.end());
+                    for (const Point &point : samples) {
+                        if (!vertical)
+                            break;
+                        double edge_z;
+                        if (!nonplanar_surface.height_near(unscale<double>(point.x()), unscale<double>(point.y()), 0.05, edge_z)) {
+                            vertical = false;
+                            break;
+                        }
+                        edge_min = std::min(edge_min, edge_z);
+                        edge_max = std::max(edge_max, edge_z);
+                        static const double edge_range_env = [] { const char *v = std::getenv("NONPLANAR_VERTICAL_EDGE_RANGE"); return v ? std::atof(v) : -1.; }();
+                        const double edge_range_limit = edge_range_env >= 0. ? edge_range_env : 1.0;
+                        if (edge_max - edge_min > edge_range_limit) {
+                            vertical = false;
+                            break;
+                        }
+                        bool checked_depth = false;
+                        size_t checked_layers = 0;
+                        for (auto it = m_layers.rbegin(); it != m_layers.rend(); ++it) {
+                            const Layer &check = **it;
+                            if (check.slice_z >= edge_z)
+                                continue;
+                            const bool on_outline = std::any_of(check.lslices_before_nonplanar.begin(),
+                                check.lslices_before_nonplanar.end(), [&](const ExPolygon &ex) {
+                                    return (ex.contour.point_projection(point) - point).cast<double>().squaredNorm() <= tolerance * tolerance;
+                                });
+                            if (!on_outline)
+                                break;
+                            ++checked_layers;
+                            // Include the slice bracketing the bottom of the shell as well.
+                            if (check.slice_z <= edge_z - shell_depth) {
+                                checked_depth = true;
+                                break;
+                            }
+                        }
+                        vertical = checked_depth && checked_layers >= 2;
+                    }
+                    if (vertical)
+                        vertical_wall_islands.emplace_back(island.contour);
+                }
+                vertical_wall_islands = offset_ex(vertical_wall_islands, float(tolerance));
+            }
+            // The planar outer wall ring of a layer (empty where the side wall is not steep or is vertical).
+            // The outer outline of a layer, without holes.  Parts of different colours are sliced
+            // each from its own mesh, and where two of them meet (a colour border inside the top)
+            // their outlines are a few microns apart: more than the safety offset of the union, so
+            // the outline of the layer runs into the part along the border as a slit, or splits the
+            // part into islands there.  A ring along that slit cut box-shaped notches into the shells
+            // along the internal colour border.  A closing removes slits and gaps narrower than 0.04 mm.
+            auto outer_outline = [](const ExPolygons &slices) -> ExPolygons {
+                Polygons contours;
+                for (const ExPolygon &ex : slices)
+                    contours.emplace_back(ex.contour);
+                Polygons closed;
+                for (const ExPolygon &ex : closing_ex(contours, float(scale_(0.02))))
+                    closed.emplace_back(ex.contour);
+                return union_ex(closed);
+            };
+            auto planar_ring = [&](const Layer *layer) -> Polygons {
+                if (layer->lslices_before_nonplanar.empty())
+                    return {};
+                const LayerRegion &layerm = *layer->m_regions[region_id];
+                const Flow  ext_flow = layerm.flow(frExternalPerimeter);
+                const float wall     = 1.15f * float(ext_flow.scaled_width());
+                // The ring is two lines wide.  The classic wall generator puts an outer wall on both
+                // edges of the ring: on the outline and on the edge towards the shell (a hole of the
+                // planar island).  In a ring of 1.15 line widths those two walls lay almost on top of
+                // each other, and the doubled material was pushed out of the side as a lip along the
+                // top edge.  A ring of one line width plus one spacing holds the two walls side by side.
+                const float ring     = float(ext_flow.scaled_width() + ext_flow.scaled_spacing());
+                // Only along a side wall: where the layer above ends within 1.15 wall widths of
+                // this layer's outline (a wall steeper than about 25°).  On a dome the outline
+                // of each layer is the top surface itself; it stays nonplanar.
+                Polygons keep;
+                {
+                    const ExPolygons outline = outer_outline(layer->lslices_before_nonplanar);
+                    // The steep parts of the outline, then the ring along them.
+                    const Polygons edge = to_polygons(diff_ex(outline, offset_ex(outline, -float(scale_(0.02)))));
+                    Polygons steep_edge;
+                    if (layer->upper_layer != nullptr && ! layer->upper_layer->lslices_before_nonplanar.empty()) {
+                        steep_edge = intersection(edge, to_polygons(offset_ex(outer_outline(layer->upper_layer->lslices_before_nonplanar), wall)));
+                    }
+                    // The layer right below the top edge has no layer above it along the edge
+                    // (or only the scraps of a slice through the edge height), so the test above
+                    // dropped the ring there in pieces: short strips with cut corners, the shell
+                    // reaching the outline in between.  The layer below decides as well: the wall
+                    // is steep where the layer below does not reach more than 1.15 wall widths
+                    // beyond this outline, as long as the top edge next to it lies above this
+                    // layer.  A slice at (or above) the edge height is the top surface itself and
+                    // gets no ring: its ring would stay planar and cut a notch into every shell.
+                    if (layer->lower_layer != nullptr && ! layer->lower_layer->lslices_before_nonplanar.empty()) {
+                        const ExPolygons lower_inner = offset_ex(outer_outline(layer->lower_layer->lslices_before_nonplanar), -wall);
+                        const double     edge_dist   = unscale<double>(wall) + 0.05;
+                        const coord_t    half_cell   = coord_t(scale_(0.15));
+                        Polygons cells;
+                        for (const ExPolygon &ex : outline) {
+                            Points samples = ex.contour.equally_spaced_points(scale_(0.25));
+                            samples.insert(samples.end(), ex.contour.points.begin(), ex.contour.points.end());
+                            for (const Point &pt : samples) {
+                                double edge_z;
+                                if (std::any_of(lower_inner.begin(), lower_inner.end(), [&pt](const ExPolygon &e) { return e.contains(pt); }) ||
+                                    ! nonplanar_surface.height_near(unscale<double>(pt.x()), unscale<double>(pt.y()), edge_dist, edge_z) ||
+                                    edge_z <= layer->print_z)
+                                    continue;
+                                Polygon sq;
+                                sq.points = { pt + Point(-half_cell, -half_cell), pt + Point(half_cell, -half_cell),
+                                              pt + Point(half_cell, half_cell), pt + Point(-half_cell, half_cell) };
+                                cells.emplace_back(std::move(sq));
+                            }
+                        }
+                        if (! cells.empty()) {
+                            polygons_append(steep_edge, intersection(edge, union_(cells)));
+                            steep_edge = union_(steep_edge);
+                        }
+                    }
+                    if (! steep_edge.empty())
+                        keep = intersection(to_polygons(diff_ex(outline, offset_ex(outline, -ring))),
+                                            offset(steep_edge, ring));
+                }
+                if (!vertical_wall_islands.empty())
+                    keep = diff(keep, to_polygons(vertical_wall_islands));
+                return keep;
+            };
             float distance_to_top = 0.0f;            
+            // Each shell needs a distinct home layer. At a half-layer boundary,
+            // generate_object_layers() may omit the slice at the surface maximum,
+            // so restarting from the top could put the next shell in the same layer.
+            LayerPtrs::reverse_iterator home_layer_it = this->m_layers.rbegin();
             for (int shell_thickness = 0; region.config().top_shell_layers > shell_thickness; ++shell_thickness){
                 //search home layer where the area is projected to
-                for (LayerPtrs::reverse_iterator home_layer_it = this->m_layers.rbegin(); home_layer_it != this->m_layers.rend(); ++home_layer_it){
+                for (; home_layer_it != this->m_layers.rend(); ++home_layer_it){
                     Layer* home_layer        = *home_layer_it;
                     LayerRegion &home_layerm = *home_layer->m_regions[region_id];
                     // The planar source strips must reach the highest point
@@ -2836,46 +2988,59 @@ PrintObject::detect_nonplanar_surfaces()
                             );
                         }
 
-                        // The layer's outer wall stays planar: the shell keeps one outer wall width off the
-                        // layer's outline, and that ring is printed as the layer's own outer wall.  A shell
+                        // Where the side wall is not vertical, keep the existing planar ring along
+                        // the layer's outline, printed as the layer's own outer wall. A shell
                         // reaching the outline drew the outermost line itself, at the height of the surface
                         // edge, which runs across the planar layer lines on a dished or tapered part (a
                         // wavy band below the top edge of a keycap).  Holes (a pocket around an inlay) are
                         // not the outer wall and stay as they were.
                         if (nonplanar_planar_outer_wall() && topNonplanar.size() > 0 && ! layer->lslices_before_nonplanar.empty()) {
-                            Polygons contours;
-                            for (const ExPolygon &ex : layer->lslices_before_nonplanar)
-                                contours.emplace_back(ex.contour);
-                            const Flow  ext_flow = layerm.flow(frExternalPerimeter);
-                            const float wall     = 1.15f * float(ext_flow.scaled_width());
-                            // The ring is two lines wide.  The classic wall generator puts an outer wall on both
-                            // edges of the ring: on the outline and on the edge towards the shell (a hole of the
-                            // planar island).  In a ring of 1.15 line widths those two walls lay almost on top of
-                            // each other, and the doubled material was pushed out of the side as a lip along the
-                            // top edge.  A ring of one line width plus one spacing holds the two walls side by side.
-                            const float ring     = float(ext_flow.scaled_width() + ext_flow.scaled_spacing());
-                            // Only along a side wall: where the layer above ends within 1.15 wall widths of
-                            // this layer's outline (a wall steeper than about 25°).  On a dome the outline
-                            // of each layer is the top surface itself; it stays nonplanar.
-                            Polygons keep;
-                            if (layer->upper_layer != nullptr && ! layer->upper_layer->lslices_before_nonplanar.empty()) {
-                                Polygons upper_contours;
-                                for (const ExPolygon &ex : layer->upper_layer->lslices_before_nonplanar)
-                                    upper_contours.emplace_back(ex.contour);
-                                const ExPolygons outline = union_ex(contours);
-                                // The steep parts of the outline, then the ring along them.
-                                const Polygons edge       = to_polygons(diff_ex(outline, offset_ex(outline, -float(scale_(0.02)))));
-                                const Polygons steep_edge = intersection(edge, to_polygons(offset_ex(union_ex(upper_contours), wall)));
-                                if (! steep_edge.empty())
-                                    keep = intersection(to_polygons(diff_ex(outline, offset_ex(outline, -ring))),
-                                                        offset(steep_edge, ring));
-                            }
+                            const float wall = 1.15f * float(layerm.flow(frExternalPerimeter).scaled_width());
+                            Polygons    keep = planar_ring(layer);
                             if (! keep.empty()) {
                                 SurfaceCollection clipped;
                                 // Slivers left between the clip and the projection's edge (corners) are
                                 // narrower than a line; they stay planar.
-                                for (const Surface &piece : topNonplanar.surfaces)
-                                    clipped.append(opening_ex(diff_ex_2(to_polygons(piece.expolygon), keep), 0.5f * wall), piece);
+                                // The opening also cut the acute tips of strips far from the ring: where a
+                                // strip meets an internal colour border at an angle, its tip went planar
+                                // while the strip of the next layer kept its own, a notch in the shell and
+                                // a jog in its outer line along the border.  Such tips (attached to what
+                                // stays of the strip, away from the ring, touching another region) are put
+                                // back.  Elsewhere they stay planar as before.
+                                // NONPLANAR_RING_TIPS=0 turns this off (test hook).
+                                static const bool restore_tips = [] { const char *v = std::getenv("NONPLANAR_RING_TIPS"); return v == nullptr || std::strcmp(v, "0") != 0; }();
+                                Polygons ring_zone, other_regions;
+                                if (restore_tips) {
+                                    for (size_t r = 0; r < layer->region_slices_before_nonplanar.size(); ++ r)
+                                        if (r != region_id)
+                                            polygons_append(other_regions, to_polygons(layer->region_slices_before_nonplanar[r]));
+                                    if (! other_regions.empty()) {
+                                        other_regions = offset(other_regions, float(scale_(0.05)));
+                                        ring_zone     = offset(keep, float(scale_(0.05)));
+                                    }
+                                }
+                                for (const Surface &piece : topNonplanar.surfaces) {
+                                    const ExPolygons clipped_full  = diff_ex_2(to_polygons(piece.expolygon), keep);
+                                    ExPolygons       clipped_piece = opening_ex(clipped_full, 0.5f * wall);
+                                    if (! other_regions.empty() && ! clipped_piece.empty()) {
+                                        const Polygons attached = offset(clipped_piece, float(scale_(0.01)));
+                                        ExPolygons     tips;
+                                        for (ExPolygon &tip : diff_ex(clipped_full, clipped_piece))
+                                            if (intersection(to_polygons(tip), ring_zone).empty() && ! intersection(to_polygons(tip), attached).empty() &&
+                                                ! intersection(to_polygons(tip), other_regions).empty())
+                                                tips.emplace_back(std::move(tip));
+                                        if (! tips.empty()) {
+                                            expolygons_append(clipped_piece, std::move(tips));
+                                            clipped_piece = union_ex(clipped_piece);
+                                        }
+                                    }
+                                    // Opening the protected ring must not erode an unrelated vertical island.
+                                    if (!vertical_wall_islands.empty()) {
+                                        expolygons_append(clipped_piece, intersection_ex(ExPolygons{piece.expolygon}, vertical_wall_islands));
+                                        clipped_piece = union_ex(clipped_piece);
+                                    }
+                                    clipped.append(clipped_piece, piece);
+                                }
                                 topNonplanar = std::move(clipped);
                             }
                         }
@@ -3106,7 +3271,12 @@ PrintObject::detect_nonplanar_surfaces()
                                 // width plus one spacing, see the ring above).
                                 const Flow  ext_flow = source_layerm.flow(frExternalPerimeter);
                                 const float wall = nonplanar_planar_outer_wall() ? float(ext_flow.scaled_width() + ext_flow.scaled_spacing()) : 0.f;
-                                ext = intersection_ex_2(to_polygons(ext), to_polygons(offset_ex(union_ex(cap), -wall)));
+                                ExPolygons allowed = offset_ex(union_ex(cap), -wall);
+                                if (!vertical_wall_islands.empty()) {
+                                    expolygons_append(allowed, intersection_ex(union_ex(cap), vertical_wall_islands));
+                                    allowed = union_ex(allowed);
+                                }
+                                ext = intersection_ex_2(to_polygons(ext), to_polygons(allowed));
                             }
                             const ExPolygons ext_all = ext;
                             expolygons_append(shell_ext_all, ext);
@@ -3265,6 +3435,7 @@ PrintObject::detect_nonplanar_surfaces()
 
                     //increase distance to the top layer
                     distance_to_top += home_layer->height;
+                    ++home_layer_it;
                     break;
                 }
             }

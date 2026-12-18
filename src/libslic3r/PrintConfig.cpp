@@ -5339,7 +5339,7 @@ void PrintConfigDef::init_fff_params()
     def->min = 0;
     def->max = 15;
     def->mode = comAdvanced;
-    def->set_default_value(new ConfigOptionPercent(4));
+    def->set_default_value(new ConfigOptionPercent(8));
 
     def = this->add("nonplanar_ironing_spacing", coFloat);
     def->label = L("Nonplanar ironing line spacing");
@@ -5359,7 +5359,8 @@ void PrintConfigDef::init_fff_params()
     def->min = 0;
     def->max = 12;
     def->mode = comAdvanced;
-    def->set_default_value(new ConfigOptionFloat(8.0));
+    // Match the supported nonplanar slope range; lower user limits still apply.
+    def->set_default_value(new ConfigOptionFloat(12.0));
 
     def = this->add("nonplanar_ironing_z_offset", coFloat);
     def->label = L("Nonplanar ironing height offset");
@@ -5369,7 +5370,7 @@ void PrintConfigDef::init_fff_params()
     def->min = -0.03;
     def->max = 0.05;
     def->mode = comAdvanced;
-    def->set_default_value(new ConfigOptionFloat(0.02));
+    def->set_default_value(new ConfigOptionFloat(0.));
 
     def = this->add("nonplanar_ironing_slope_press", coPercent);
     def->label = L("Nonplanar ironing slope press");
@@ -5381,7 +5382,7 @@ void PrintConfigDef::init_fff_params()
     def->min = 0;
     def->max = 100;
     def->mode = comAdvanced;
-    def->set_default_value(new ConfigOptionPercent(0));
+    def->set_default_value(new ConfigOptionPercent(50));
 
     def = this->add("nonplanar_ironing_cross", coBool);
     def->label = L("Nonplanar ironing cross pass");
@@ -5389,7 +5390,7 @@ void PrintConfigDef::init_fff_params()
     def->tooltip = L("Iron the nonplanar surface a second time with the lines turned by 90 degrees. "
                      "The second pass flattens the ridges the first one leaves; ironing takes twice as long.");
     def->mode = comAdvanced;
-    def->set_default_value(new ConfigOptionBool(false));
+    def->set_default_value(new ConfigOptionBool(true));
 
     def = this->add("nonplanar_flow_by_thickness", coBool);
     def->label = L("Nonplanar flow by real thickness");

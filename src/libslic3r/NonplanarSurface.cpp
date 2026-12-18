@@ -246,7 +246,9 @@ NonplanarSurface::check_surface_area()
             continue;
         area += facet.second.calculate_surface_area();
     }
-    if (area < 20.0f) {
+    // Smaller surfaces are printed planar.  NONPLANAR_MIN_AREA=<mm²> overrides the 20 mm² (test hook).
+    static const float min_area = [] { const char *v = std::getenv("NONPLANAR_MIN_AREA"); const double a = v ? std::atof(v) : 0.; return a > 0. ? float(a) : 20.f; }();
+    if (area < min_area) {
         BOOST_LOG_TRIVIAL(trace) << "Surface removed: area too small (" << area << " mm²)";
         return true;
     } else {

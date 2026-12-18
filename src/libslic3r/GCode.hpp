@@ -959,7 +959,11 @@ protected:
         const PrintRegion             *region;
         unsigned int                   extruder;
         Vec2d                          origin;
+        // Object instance whose moved material (m_deferred_extrusions) may still lie under it.
+        std::pair<const PrintObject*, size_t> deferral_key { nullptr, 0 };
     };
+    // Ironing waits while moved material under it is still unprinted.
+    bool final_ironing_waits(const FinalIroning &f) const;
     std::vector<FinalIroning>                 m_final_ironing;
     bool                                      m_final_ironing_on { false };
     bool                                      m_emitting_final_ironing { false };

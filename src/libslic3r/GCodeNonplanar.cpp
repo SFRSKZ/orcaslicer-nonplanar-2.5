@@ -59,6 +59,7 @@
 #include <Eigen/Geometry>
 #include <Shiny/ShinyMacros.h>
 #include <algorithm>
+#include <unordered_map>
 #include <cctype>
 #include <boost/algorithm/string/predicate.hpp>
 #include <boost/filesystem/operations.hpp>
@@ -338,17 +339,95 @@ std::string GCode::emit_deferred_after_layer(const PrintObject &print_object, un
     return gcode;
 }
 
+bool GCode::final_ironing_waits(const FinalIroning &f) const
+{
+    if (f.deferral_key.first == nullptr)
+        return false;
+    auto it = m_deferred_extrusions.find(f.deferral_key);
+    if (it == m_deferred_extrusions.end() || it->second.empty())
+        return false;
+    // Material counts as under the ironing when it passes within `reach` of an ironing line.
+    const double reach = scale_(0.3);
+    const double cell  = scale_(1.);
+    const auto &ip = f.path->polyline.points;
+    if (ip.size() < 2)
+        return false;
+    BoundingBox iron;
+    double iron_top = -std::numeric_limits<double>::max();
+    for (const Point3 &p : ip) {
+        iron.merge(Point(p.x(), p.y()));
+        iron_top = std::max(iron_top, unscale<double>(p.z()));
+    }
+    iron.offset(reach);
+    // Ironing segments by 1 mm cell (each segment in every cell its reach-inflated box covers).
+    auto key = [&](int64_t cx, int64_t cy) { return (cx << 32) ^ (cy & 0xffffffff); };
+    std::unordered_map<int64_t, std::vector<size_t>> grid;
+    for (size_t i = 1; i < ip.size(); ++ i) {
+        const int64_t x0 = int64_t(std::floor((std::min(ip[i - 1].x(), ip[i].x()) - reach) / cell));
+        const int64_t x1 = int64_t(std::floor((std::max(ip[i - 1].x(), ip[i].x()) + reach) / cell));
+        const int64_t y0 = int64_t(std::floor((std::min(ip[i - 1].y(), ip[i].y()) - reach) / cell));
+        const int64_t y1 = int64_t(std::floor((std::max(ip[i - 1].y(), ip[i].y()) + reach) / cell));
+        for (int64_t cx = x0; cx <= x1; ++ cx)
+            for (int64_t cy = y0; cy <= y1; ++ cy)
+                grid[key(cx, cy)].push_back(i);
+    }
+    auto near_ironing = [&](const Vec2d &q) {
+        auto g = grid.find(key(int64_t(std::floor(q.x() / cell)), int64_t(std::floor(q.y() / cell))));
+        if (g == grid.end())
+            return false;
+        for (size_t i : g->second) {
+            const Vec2d a(double(ip[i - 1].x()), double(ip[i - 1].y()));
+            const Vec2d b(double(ip[i].x()), double(ip[i].y()));
+            const Vec2d ab = b - a;
+            const double l2 = ab.squaredNorm();
+            const double t  = l2 > 0. ? std::clamp((q - a).dot(ab) / l2, 0., 1.) : 0.;
+            if ((a + t * ab - q).squaredNorm() <= reach * reach)
+                return true;
+        }
+        return false;
+    };
+    const double step = scale_(0.25);
+    for (const DeferredExtrusion &d : it->second) {
+        if (d.z > iron_top)
+            continue;
+        for (const Polyline &pl : d.entity->as_polylines())
+            for (size_t i = 1; i < pl.points.size(); ++ i) {
+                BoundingBox segment;
+                segment.merge(pl.points[i - 1]);
+                segment.merge(pl.points[i]);
+                if (! segment.overlap(iron))
+                    continue;
+                const Vec2d a = pl.points[i - 1].cast<double>(), b = pl.points[i].cast<double>();
+                const int n = std::max(1, int(std::ceil((b - a).norm() / step)));
+                for (int k = 0; k <= n; ++ k)
+                    if (near_ironing(a + (b - a) * (double(k) / n)))
+                        return true;
+            }
+    }
+    return false;
+}
+
 std::string GCode::emit_final_ironing(double print_z)
 {
     std::string gcode;
     if (m_final_ironing.empty())
         return gcode;
+    // Material under a surface can be moved to a later layer (the deposition plan, see
+    // NonplanarSchedule.hpp; e.g. the top of a two-colour part written at the filament's next
+    // turn).  Its ironing waits until that material is printed: ironed now it would iron air,
+    // and the surface printed later over it would stay unironed.
+    std::vector<FinalIroning> ready, waiting;
+    for (FinalIroning &f : m_final_ironing)
+        (this->final_ironing_waits(f) ? waiting : ready).push_back(std::move(f));
+    m_final_ironing = std::move(waiting);
+    if (ready.empty())
+        return gcode;
     // The filament that is loaded irons first; the others follow, and the layer ends with the
     // filament it would have ended with, so the next layer's tool order (and the prime tower)
     // stays as planned.
-    const unsigned int back_to = m_writer.filament() ? m_writer.filament()->id() : m_final_ironing.front().extruder;
+    const unsigned int back_to = m_writer.filament() ? m_writer.filament()->id() : ready.front().extruder;
     std::vector<unsigned int> order { back_to };
-    for (const FinalIroning &f : m_final_ironing)
+    for (const FinalIroning &f : ready)
         if (std::find(order.begin(), order.end(), f.extruder) == order.end())
             order.push_back(f.extruder);
     gcode += "; NONPLANAR_IRONING_LAST_START\n";
@@ -358,7 +437,7 @@ std::string GCode::emit_final_ironing(double print_z)
     m_emitting_final_ironing = true;
     for (unsigned int extruder : order) {
         bool any = false;
-        for (const FinalIroning &f : m_final_ironing)
+        for (const FinalIroning &f : ready)
             any |= f.extruder == extruder;
         if (! any)
             continue;
@@ -370,7 +449,7 @@ std::string GCode::emit_final_ironing(double print_z)
             gcode += m_writer.unretract();
             gcode += m_writer.retract();
         }
-        for (const FinalIroning &f : m_final_ironing) {
+        for (const FinalIroning &f : ready) {
             if (f.extruder != extruder)
                 continue;
             if (f.region != nullptr)
@@ -389,7 +468,6 @@ std::string GCode::emit_final_ironing(double print_z)
     m_force_safe_travel_once = true;
     this->set_origin(origin);
     gcode += "; NONPLANAR_IRONING_LAST_END\n";
-    m_final_ironing.clear();
     return gcode;
 }
 
