@@ -4,6 +4,7 @@
 #include "ExtrusionEntity.hpp"
 #include "Exception.hpp"
 #include "Layer.hpp"
+#include "NonplanarTipHeight.hpp"
 #include "BridgeDetector.hpp"
 #include "ClipperUtils.hpp"
 #include "Geometry.hpp"
@@ -1455,6 +1456,11 @@ std::vector<ExtrusionPath> LayerRegion::project_nonplanar_path(const ExtrusionPa
         throw_nonplanar_internal(nonplanar_location(this->layer()->print_z, this->layer()->id()),
             "path " + std::to_string(source.source_path_id) + " without target surface or shell offset", this->layer()->object()->id().id);
     const double offset = source.distance_to_top;
+    const auto &cfg = this->layer()->object()->config();
+    // Ironing has its own contact height. Raising the underlying shell would
+    // put that later pass below the newly deposited material.
+    const double tip_r = offset < 1e-4 && !cfg.nonplanar_ironing.value && source.height > 0.
+        ? 0.5 * cfg.nonplanar_top_tip_diameter.value : 0.;
     // Perimeter centre lines may sit up to half their extrusion width beyond
     // a mesh boundary. Use the nearest boundary height only within that width.
     // With the edge extension (PrintObject::detect_nonplanar_surfaces) a shell also
@@ -1563,6 +1569,21 @@ std::vector<ExtrusionPath> LayerRegion::project_nonplanar_path(const ExtrusionPa
                     throw_nonplanar_internal(nonplanar_location(this->layer()->print_z, this->layer()->id()),
                         "no surface height at the boundary point X" + std::to_string(x) + " Y" + std::to_string(y), this->layer()->object()->id().id);
             }
+            if (tip_r > 0.) {
+                // Contact is determined by the highest point under the entire disk,
+                // including adjacent facets of this surface across mesh seams.
+                double contact = h;
+                for (const auto &[si, id] : index.query(x - tip_r, y - tip_r, x + tip_r, y + tip_r)) {
+                    if (si != size_t(owner))
+                        continue;
+                    const auto *facet = facet_of(si, id);
+                    double z, slope;
+                    if (facet && NonplanarTip::facet_max_in_disk(*facet, x, y, tip_r, z, slope))
+                        contact = std::max(contact, z - offset);
+                }
+                // Limit the added gap on the final shell to preserve bead contact.
+                h += std::min(contact - h, 0.25 * source.height);
+            }
             p.z() = coord_t(scale_(h));
         }
         return p;
@@ -1622,7 +1643,7 @@ std::vector<ExtrusionPath> LayerRegion::project_nonplanar_path(const ExtrusionPa
         // farther than the margin from that facet, would be clipped towards the middle:
         // the piece shrinks or vanishes (notches in the outer line).  Short intervals let
         // every piece take its own nearest boundary facet.
-        if (nonplanar_edge_reach(this->layer()->object()->config().nonplanar_edge_fix.value) > 0.) {
+        if (tip_r > 0. || nonplanar_edge_reach(cfg.nonplanar_edge_fix.value) > 0.) {
             const double len = std::hypot(dx, dy);
             const int    n   = int(std::ceil(len / 0.2));
             for (int k = 1; k < n; ++k) ts.push_back(double(k) / n);

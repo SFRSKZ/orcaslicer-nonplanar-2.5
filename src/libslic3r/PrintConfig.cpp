@@ -5301,6 +5301,18 @@ void PrintConfigDef::init_fff_params()
     // Bambu Lab A1 mini: 5 mm height span.
     def->set_default_value(new ConfigOptionFloat(5.0));
 
+    def = this->add("nonplanar_top_tip_diameter", coFloat);
+    def->label = L("Nonplanar top Z compensation: flat tip diameter");
+    def->category = L("Quality");
+    def->tooltip = L("Enter the measured outer diameter of the flat nozzle face, not the bore. "
+                     "Raises the outermost nonplanar shell by up to a quarter of its layer height to reduce scraping on slopes. "
+                     "Experimental: may increase part height. Zero disables compensation. Ignored during nonplanar ironing.");
+    def->sidetext = L("mm");
+    def->min = 0.;
+    def->max = 4.;
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionFloat(0.));
+
     def = this->add("nonplanar_edge_fix", coBool);
     def->label = L("Extend nonplanar shell to the edge");
     def->category = L("Quality");

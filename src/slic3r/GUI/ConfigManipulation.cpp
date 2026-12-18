@@ -1378,6 +1378,7 @@ void ConfigManipulation::toggle_print_fff_options(DynamicPrintConfig *config, in
     toggle_line("nonplanar_lower_angle", nonplanar_on);
     toggle_line("nonplanar_ironing", nonplanar_on);
     const bool nonplanar_ironing_on = nonplanar_on && config->has("nonplanar_ironing") && config->opt_bool("nonplanar_ironing");
+    toggle_line("nonplanar_top_tip_diameter", nonplanar_on && !nonplanar_ironing_on);
     for (const char *key : { "nonplanar_ironing_flow", "nonplanar_ironing_spacing", "nonplanar_ironing_max_angle", "nonplanar_ironing_z_offset", "nonplanar_ironing_slope_press", "nonplanar_ironing_cross", "nonplanar_ironing_tip_diameter", "nonplanar_ironing_min_area" })
         toggle_line(key, nonplanar_ironing_on);
     toggle_line("nonplanar_gcode_cleanup", nonplanar_on);

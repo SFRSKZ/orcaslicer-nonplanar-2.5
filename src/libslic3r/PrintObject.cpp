@@ -1782,7 +1782,6 @@ bool PrintObject::invalidate_state_by_config_options(
             || opt_key == "set_nonplanar_top_surface_direction"
             || opt_key == "nonplanar_top_surface_direction"
             // Ironing paths are appended to the fills, so they are regenerated with them.
-            || opt_key == "nonplanar_ironing"
             || opt_key == "nonplanar_ironing_flow"
             || opt_key == "nonplanar_ironing_spacing"
             || opt_key == "nonplanar_ironing_max_angle"
@@ -1879,6 +1878,9 @@ bool PrintObject::invalidate_state_by_config_options(
             || opt_key == "nonplanar_layers_angle"
             || opt_key == "nonplanar_layers_height"
             || opt_key == "nonplanar_edge_fix"
+            // Ironing bypasses top tip compensation, including cached projected perimeters.
+            || opt_key == "nonplanar_ironing"
+            || opt_key == "nonplanar_top_tip_diameter"
             || opt_key == "nonplanar_lower_angle") {
             steps.emplace_back(posSlice);
         } else if (
