@@ -1531,10 +1531,7 @@ std::vector<ExtrusionPath> LayerRegion::project_nonplanar_path(const ExtrusionPa
             "path " + std::to_string(source.source_path_id) + " without target surface or shell offset", this->layer()->object()->id().id);
     const double offset = source.distance_to_top;
     const auto &cfg = this->layer()->object()->config();
-    // Ironing has its own contact height. Raising the underlying shell would
-    // put that later pass below the newly deposited material.
-    const double tip_r = offset < 1e-4 && !cfg.nonplanar_ironing.value && source.height > 0.
-        ? 0.5 * cfg.nonplanar_top_tip_diameter.value : 0.;
+    constexpr double tip_r = 0.;
     // Perimeter centre lines may sit up to half their extrusion width beyond
     // a mesh boundary. Use the nearest boundary height only within that width.
     // With the edge extension (PrintObject::detect_nonplanar_surfaces) a shell also

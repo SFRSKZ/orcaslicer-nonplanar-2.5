@@ -30,7 +30,6 @@
 #include "ObjectID.hpp"
 #include "Point.hpp"
 #include "Polygon.hpp"
-#include "NonplanarNextG.hpp"
 #include "Print.hpp"
 #include "BeltTransform.hpp"
 #include <chrono>
@@ -1131,20 +1130,7 @@ PrintObject::find_nonplanar_surfaces()
             // XY) times volume matrix.  The slice Z frame is the object frame,
             // so no separate per-volume Z shift is applied.
             TriangleMesh tmesh;
-            if (m_config.nonplanar_painted_only.value) {
-                // Keep brush subdivisions. Only the candidate mesh is masked:
-                // slicing and collision checks still use the complete object.
-                if (!(*it)->is_model_part() || (*it)->supported_facets.empty())
-                    continue;
-                auto marked = (*it)->supported_facets.get_facets_strict(**it, EnforcerBlockerType::ENFORCER);
-                its_merge_vertices(marked);
-                its_remove_degenerate_faces(marked);
-                if (marked.indices.empty())
-                    continue;
-                tmesh = TriangleMesh(std::move(marked));
-            } else {
-                tmesh = (*it)->mesh();
-            }
+            tmesh = (*it)->mesh();
             tmesh.transform(this->trafo_centered() * (*it)->get_matrix(), true);
             AABBMesh mesh(tmesh, true);
             np_prof("mesh + AABB", (long long)tmesh.its.indices.size());
@@ -1310,11 +1296,9 @@ PrintObject::find_nonplanar_surfaces()
             // small an area are dropped.  One pass: erasing them one by one from the vector moved
             // every later surface each time (thousands of tiny surfaces on a fine mesh).
             {
-                const float max_height = NextG::matches(this->print()->config()) ?
-                    float(std::min(NextG::depth, m_config.nonplanar_layers_height.value)) : float(m_config.nonplanar_layers_height.value);
+                const float max_height = float(m_config.nonplanar_layers_height.value);
                 volume_surfaces.erase(std::remove_if(volume_surfaces.begin(), volume_surfaces.end(), [this, max_height](NonplanarSurface &s) {
-                    if (m_config.nonplanar_auto_regions.value &&
-                        s.stats.max.z - s.stats.min.z + EPSILON < m_config.layer_height.value)
+                    if (s.stats.max.z - s.stats.min.z + EPSILON < m_config.layer_height.value)
                         return true;
                     if (s.stats.min.z == s.stats.max.z) {
                         BOOST_LOG_TRIVIAL(trace) << "Find nonplanar surfaces - deleted one surface with same min/max Z height";

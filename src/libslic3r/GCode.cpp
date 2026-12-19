@@ -32,7 +32,6 @@
 #include "libslic3r.h"
 #include "I18N.hpp"
 #include "IMEXHelpers.hpp"
-#include "NonplanarNextG.hpp"
 #include "GCode.hpp"
 #include <cstdio>
 #include "Feature/FuzzySkin/FuzzySkin.hpp"
@@ -3471,7 +3470,6 @@ void GCode::_do_export(Print& print, GCodeOutputStream &file, ThumbnailsGenerato
     m_path_task_ids.clear();
     m_deferred_extrusions.clear();
     m_nonplanar_deferral.clear();
-    m_nonplanar_clearance.next_g = NextG::matches(print.config());
     m_nonplanar_heights.clear();
     m_np_flow.clear();
     m_final_ironing.clear();
@@ -10058,7 +10056,6 @@ std::string GCode::_extrude_piece(const ExtrusionPath &path, const std::string &
     constexpr double wall_pitch = 0.1;
     bool transition_wall = false;
     if (z_absolute && path.nonplanar_source && path.role() == erExternalPerimeter && path.distance_to_top > EPSILON &&
-        m_config.nonplanar_flow_by_thickness.value && m_config.nonplanar_transition_flow.value &&
         path.height > EPSILON && wall_limit > path.height && m_sub_layer_flow_ratio <= 0.) {
         Vec3d a = absolute_point(path.polyline.points.front());
         for (size_t i = 1; i < path.polyline.points.size() && !transition_wall; ++i) {
@@ -10352,7 +10349,7 @@ std::string GCode::_extrude_piece(const ExtrusionPath &path, const std::string &
                 // Nonplanar: the extrusion of a conformal shell follows the real gap under it
                 // (thinner than the shell over the steps of the planar layers below).
                 const bool scale_by_gap = path.nonplanar_source && path.role() != erIroning && ! path.is_force_no_extrusion()
-                    && path.height > EPSILON && m_config.nonplanar_flow_by_thickness.value;
+                    && path.height > EPSILON;
                 const uint64_t np_shell = NonplanarFlowMap::conformal_shell(path.source_surface_id, path.distance_to_top);
                 Vec3d prev3 = absolute_point(path.polyline.points.front());
                 for (size_t i = 1; i < path.polyline.points.size(); ++ i) {
@@ -10372,7 +10369,7 @@ std::string GCode::_extrude_piece(const ExtrusionPath &path, const std::string &
                         if (line_length < EPSILON)
                             continue;
                         double gap_scale = scale_by_gap ? m_np_flow.gap_scale(prev3, p3, np_shell, path.height) : 1.;
-                        if (scale_by_gap && m_config.nonplanar_transition_flow.value && path.width > 0.) {
+                        if (scale_by_gap && path.width > 0.) {
                             // Integrate over the bead footprint at planar step edges.
                             // This changes extrusion only, never the checked XYZ path.
                             const Vec3d d = p3 - prev3;

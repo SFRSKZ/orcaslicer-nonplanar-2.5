@@ -1,4 +1,3 @@
-#include "NonplanarNextG.hpp"
 #include "NonplanarSchedule.hpp"
 
 #include "ClipperUtils.hpp"
@@ -237,7 +236,6 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
     struct Model : NonplanarClearanceModel { std::vector<Ring> ring_list; };
     Model m_model;
     static_cast<NonplanarClearanceModel&>(m_model) = model;
-    m_model.next_g = NextG::matches(object.print()->config());
     m_model.ring_list = m_model.rings();
     double min_bottom = std::numeric_limits<double>::max();
     double ring_reach = 0., box_reach = 0.;

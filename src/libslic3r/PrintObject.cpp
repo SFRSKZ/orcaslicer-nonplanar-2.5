@@ -1910,16 +1910,8 @@ bool PrintObject::invalidate_state_by_config_options(
             || opt_key == "nonplanar_layers_angle"
             || opt_key == "nonplanar_layers_height"
             || opt_key == "nonplanar_edge_fix"
-            // Ironing bypasses top tip compensation, including cached projected perimeters.
             || opt_key == "nonplanar_ironing"
-            || opt_key == "nonplanar_top_tip_diameter"
-            || opt_key == "nonplanar_transition_flow"
-            || opt_key == "nonplanar_banded_top"
-            || opt_key == "nonplanar_surface_spacing"
-            || opt_key == "nonplanar_adaptive_iron"
-            || opt_key == "nonplanar_auto_regions"
-            || opt_key == "nonplanar_painted_only"
-            || opt_key == "nonplanar_lower_angle") {
+            || opt_key == "nonplanar_banded_top") {
             steps.emplace_back(posSlice);
         } else if (
                 opt_key == "wall_generator"
@@ -1986,8 +1978,7 @@ bool PrintObject::invalidate_state_by_config_options(
             || opt_key == "wipe_inward"
             || opt_key == "wipe_inward_distance"
             || opt_key == "spiral_starting_flow_ratio"
-            || opt_key == "spiral_finishing_flow_ratio"
-            || opt_key == "nonplanar_flow_by_thickness") {
+            || opt_key == "spiral_finishing_flow_ratio") {
             invalidated |= m_print->invalidate_step(psGCodeExport);
         } else if (
                opt_key == "flush_into_infill"

@@ -1514,13 +1514,13 @@ static std::vector<std::string> s_Preset_print_options{
     "imex_parallel_mode",
     "imex_head_filament_map",
     // Nonplanar top shells
-    "use_nonplanar_layers", "nonplanar_layers_angle", "nonplanar_layers_height", "nonplanar_edge_fix", "nonplanar_top_tip_diameter", "nonplanar_lower_angle",
-    "nonplanar_transition_flow", "nonplanar_banded_top", "nonplanar_surface_spacing", "nonplanar_adaptive_iron", "nonplanar_auto_regions", "nonplanar_painted_only",
+    "use_nonplanar_layers", "nonplanar_layers_angle", "nonplanar_layers_height", "nonplanar_edge_fix",
+    "nonplanar_banded_top",
     "nonplanar_ironing", "nonplanar_ironing_flow", "nonplanar_ironing_spacing", "nonplanar_ironing_max_angle", "nonplanar_ironing_z_offset", "nonplanar_ironing_slope_press", "nonplanar_ironing_cross", "nonplanar_ironing_tip_diameter", "nonplanar_ironing_min_area",
     "set_nonplanar_top_surface_flow_ratio", "nonplanar_top_surface_flow_ratio",
     "set_nonplanar_top_surface_direction", "nonplanar_top_surface_direction",
     "nonplanar_gcode_cleanup", "nonplanar_dot_min_length", "nonplanar_travel_clearance",
-    "nonplanar_flow_by_thickness", "nonplanar_ironing_last",
+    "nonplanar_ironing_last",
     // Z Anti-Aliasing (ZAA)
     "zaa_enabled",
     "zaa_minimize_perimeter_height",

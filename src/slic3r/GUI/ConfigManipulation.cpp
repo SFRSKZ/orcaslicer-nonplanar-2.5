@@ -1375,20 +1375,12 @@ void ConfigManipulation::toggle_print_fff_options(DynamicPrintConfig *config, in
     // shells, so they are only meaningful while nonplanar layers are enabled.
     const bool nonplanar_on = config->has("use_nonplanar_layers") && config->opt_bool("use_nonplanar_layers");
     toggle_line("nonplanar_edge_fix", nonplanar_on);
-    toggle_line("nonplanar_lower_angle", nonplanar_on);
     toggle_line("nonplanar_ironing", nonplanar_on);
     const bool nonplanar_ironing_on = nonplanar_on && config->has("nonplanar_ironing") && config->opt_bool("nonplanar_ironing");
-    toggle_line("nonplanar_top_tip_diameter", nonplanar_on && !nonplanar_ironing_on);
-    toggle_line("nonplanar_transition_flow", nonplanar_on && config->opt_bool("nonplanar_flow_by_thickness"));
     toggle_line("nonplanar_banded_top", nonplanar_on && !nonplanar_ironing_on);
-    toggle_line("nonplanar_surface_spacing", nonplanar_on);
-    toggle_line("nonplanar_adaptive_iron", nonplanar_ironing_on);
-    toggle_line("nonplanar_auto_regions", nonplanar_on);
-    toggle_line("nonplanar_painted_only", nonplanar_on);
     for (const char *key : { "nonplanar_ironing_flow", "nonplanar_ironing_spacing", "nonplanar_ironing_max_angle", "nonplanar_ironing_z_offset", "nonplanar_ironing_slope_press", "nonplanar_ironing_cross", "nonplanar_ironing_tip_diameter", "nonplanar_ironing_min_area" })
         toggle_line(key, nonplanar_ironing_on);
     toggle_line("nonplanar_gcode_cleanup", nonplanar_on);
-    toggle_line("nonplanar_flow_by_thickness", nonplanar_on);
     toggle_line("nonplanar_ironing_last", nonplanar_ironing_on);
     const bool cleanup_on = nonplanar_on && config->has("nonplanar_gcode_cleanup") && config->opt_bool("nonplanar_gcode_cleanup");
     toggle_line("nonplanar_dot_min_length", cleanup_on);

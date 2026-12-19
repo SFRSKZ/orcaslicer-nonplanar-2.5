@@ -1904,7 +1904,7 @@ Print::ApplyStatus Print::apply(const Model &model, DynamicPrintConfig new_full_
                 // Support paint can also constrain nonplanar surface discovery.
                 for (const PrintObjectStatus &status : print_objects_range) {
                     auto *obj = status.print_object;
-                    update_apply_status(obj->invalidate_step(obj->config().nonplanar_painted_only.value ? posSlice : posSupportMaterial));
+                    update_apply_status(obj->invalidate_step(posSupportMaterial));
                 }
             }
             if (precise_seam_differ) {

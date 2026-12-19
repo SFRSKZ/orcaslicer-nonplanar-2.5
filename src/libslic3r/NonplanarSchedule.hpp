@@ -4,7 +4,6 @@
 #include "libslic3r.h"
 #include "ExPolygon.hpp"
 #include "Polyline.hpp"
-#include "NonplanarNextG.hpp"
 
 #include <map>
 #include <string>
@@ -84,10 +83,7 @@ struct NonplanarClearanceModel
     double cone_top_mm           { 2.5 },   cone_top_radius_mm    { 1.5979 };
     double cone_inflation_mm     { 0.02 };
     int    cone_slices           { 24 };
-    bool next_g { false };
     std::vector<Ring> rings(bool travel = false) const {
-        if (next_g)
-            return NextG::rings<Ring>(travel ? 0. : contact_allowance_mm, cone_inflation_mm);
         std::vector<Ring> out { { contact_allowance_mm, tip_radius_mm } };
         const double step = (cone_top_mm - cone_bottom_mm) / cone_slices;
         for (int k = 0; k < cone_slices; ++ k) {

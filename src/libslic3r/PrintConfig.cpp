@@ -5301,12 +5301,6 @@ void PrintConfigDef::init_fff_params()
     // Bambu Lab A1 mini: 5 mm height span.
     def->set_default_value(new ConfigOptionFloat(5.0));
 
-    def = this->add("nonplanar_transition_flow", coBool);
-    def->label = L("Smooth nonplanar transitions");
-    def->category = L("Quality");
-    def->tooltip = L("Average the gap across the bead near planar steps. Requires nonplanar flow by real thickness.");
-    def->mode = comAdvanced;
-    def->set_default_value(new ConfigOptionBool(false));
 
     def = this->add("nonplanar_banded_top", coBool);
     def->label = L("Retry blocked top shells in height bands");
@@ -5315,45 +5309,10 @@ void PrintConfigDef::init_fff_params()
     def->mode = comAdvanced;
     def->set_default_value(new ConfigOptionBool(false));
 
-    def = this->add("nonplanar_surface_spacing", coBool);
-    def->label = L("Correct nonplanar line spacing");
-    def->category = L("Quality");
-    def->tooltip = L("Use the surface slope across the fill lines to reduce their projected spacing on the visible shell.");
-    def->mode = comAdvanced;
-    def->set_default_value(new ConfigOptionBool(false));
 
-    def = this->add("nonplanar_adaptive_iron", coBool);
-    def->label = L("Adaptive nonplanar ironing");
-    def->category = L("Quality");
-    def->tooltip = L("Adjust pass spacing for slope and reduce ironing pressure as the nozzle contact moves towards its edge.");
-    def->mode = comAdvanced;
-    def->set_default_value(new ConfigOptionBool(false));
 
-    def = this->add("nonplanar_auto_regions", coBool);
-    def->label = L("Select nonplanar regions automatically");
-    def->category = L("Quality");
-    def->tooltip = L("Skip surfaces with less relief than one layer. For rejected regions try smaller slope limits before reverting to planar printing.");
-    def->mode = comAdvanced;
-    def->set_default_value(new ConfigOptionBool(false));
 
-    def = this->add("nonplanar_painted_only", coBool);
-    def->label = L("Nonplanar only on painted faces");
-    def->category = L("Quality");
-    def->tooltip = L("Use the support painting tool to mark upper faces with Enforce. Only marked faces are eligible. Marks still apply to supports if supports are enabled.");
-    def->mode = comAdvanced;
-    def->set_default_value(new ConfigOptionBool(false));
 
-    def = this->add("nonplanar_top_tip_diameter", coFloat);
-    def->label = L("Nonplanar top Z compensation: flat tip diameter");
-    def->category = L("Quality");
-    def->tooltip = L("Enter the measured outer diameter of the flat nozzle face, not the bore. "
-                     "Raises the outermost nonplanar shell by up to a quarter of its layer height to reduce scraping on slopes. "
-                     "Experimental: may increase part height. Zero disables compensation. Ignored during nonplanar ironing.");
-    def->sidetext = L("mm");
-    def->min = 0.;
-    def->max = 4.;
-    def->mode = comAdvanced;
-    def->set_default_value(new ConfigOptionFloat(0.));
 
     def = this->add("nonplanar_edge_fix", coBool);
     def->label = L("Extend nonplanar shell to the edge");
@@ -5365,14 +5324,6 @@ void PrintConfigDef::init_fff_params()
     def->mode = comAdvanced;
     def->set_default_value(new ConfigOptionBool(true));
 
-    def = this->add("nonplanar_lower_angle", coBool);
-    def->label = L("Lower the angle on collision (experimental)");
-    def->category = L("Quality");
-    def->tooltip = L("When a nonplanar surface would hit the hotend, try it again at a lower maximum angle (10°, 8°, 6°, 4°) "
-                     "instead of printing the whole surface planar. Its steeper parts are then printed planar. "
-                     "Each try slices the object again, so slicing takes longer.");
-    def->mode = comAdvanced;
-    def->set_default_value(new ConfigOptionBool(false));
 
     // Nonplanar ironing: the flat nozzle tip is placed on the highest surface point
     // under it, so on a slope only its uphill edge touches and nothing is gouged.
@@ -5393,7 +5344,7 @@ void PrintConfigDef::init_fff_params()
     def->min = 0;
     def->max = 15;
     def->mode = comAdvanced;
-    def->set_default_value(new ConfigOptionPercent(8));
+    def->set_default_value(new ConfigOptionPercent(4));
 
     def = this->add("nonplanar_ironing_spacing", coFloat);
     def->label = L("Nonplanar ironing line spacing");
@@ -5446,14 +5397,6 @@ void PrintConfigDef::init_fff_params()
     def->mode = comAdvanced;
     def->set_default_value(new ConfigOptionBool(true));
 
-    def = this->add("nonplanar_flow_by_thickness", coBool);
-    def->label = L("Nonplanar flow by real thickness");
-    def->category = L("Quality");
-    def->tooltip = L("Where a nonplanar shell lies on the steps of the planar layers below, the gap under the nozzle "
-                     "is thinner than the shell. With this on, the extrusion follows the real gap (down to 30 %), "
-                     "so the thin spots are not over-extruded.");
-    def->mode = comAdvanced;
-    def->set_default_value(new ConfigOptionBool(true));
 
     def = this->add("nonplanar_ironing_tip_diameter", coFloat);
     def->label = L("Nonplanar ironing nozzle tip diameter");
@@ -10314,6 +10257,8 @@ void PrintConfigDef::handle_legacy(t_config_option_key &opt_key, std::string &va
     static std::set<std::string> ignore = {
         // OrcaSlicer Nonplanar: per-region switch, removed (v15b)
         "nonplanar_region_enabled",
+        // Baked into the code or dropped after test prints (2026-12-20)
+        "nonplanar_flow_by_thickness", "nonplanar_transition_flow", "nonplanar_adaptive_iron", "nonplanar_auto_regions", "nonplanar_lower_angle", "nonplanar_top_tip_diameter", "nonplanar_surface_spacing", "nonplanar_painted_only",
         "acceleration", "scale", "rotate", "duplicate", "duplicate_grid",
         "bed_size",
         "print_center", "g0", "wipe_tower_per_color_wipe", 
