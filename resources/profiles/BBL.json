@@ -1,7 +1,7 @@
 {
 	"name": "Bambulab",
 	"url": "http://www.bambulab.com/Parameters/vendor/BBL.json",
-	"version": "02.08.00.16",
+	"version": "02.08.00.17",
 	"force_update": "0",
 	"description": "the initial version of BBL configurations",
 	"machine_model_list": [
@@ -9678,6 +9678,10 @@
 		{
 			"name": "0.20mm Standard @BBL X1C",
 			"sub_path": "process/0.20mm Standard @BBL X1C.json"
+		},
+		{
+			"name": "0.20mm Nonplanar @BBL P1S",
+			"sub_path": "process/0.20mm Nonplanar @BBL P1S.json"
 		},
 		{
 			"name": "0.20mm Steady @BBL A2L",
