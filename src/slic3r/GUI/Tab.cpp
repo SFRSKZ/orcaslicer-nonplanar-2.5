@@ -3115,6 +3115,12 @@ void TabPrint::build()
         optgroup->append_single_option_line("nonplanar_layers_height");
         optgroup->append_single_option_line("nonplanar_edge_fix");
         optgroup->append_single_option_line("nonplanar_top_tip_diameter");
+        optgroup->append_single_option_line("nonplanar_transition_flow");
+        optgroup->append_single_option_line("nonplanar_banded_top");
+        optgroup->append_single_option_line("nonplanar_surface_spacing");
+        optgroup->append_single_option_line("nonplanar_adaptive_iron");
+        optgroup->append_single_option_line("nonplanar_auto_regions");
+        optgroup->append_single_option_line("nonplanar_painted_only");
         optgroup->append_single_option_line("nonplanar_lower_angle");
         optgroup->append_single_option_line("nonplanar_ironing");
         optgroup->append_single_option_line("nonplanar_ironing_flow");

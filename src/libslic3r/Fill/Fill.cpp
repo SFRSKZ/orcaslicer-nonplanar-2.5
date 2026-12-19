@@ -18,6 +18,7 @@
 #include "../ClipperUtils.hpp"
 #include "../Geometry.hpp"
 #include "../Layer.hpp"
+#include "../NonplanarSpacing.hpp"
 #include "../Print.hpp"
 #include "../PrintConfig.hpp"
 #include "../Surface.hpp"
@@ -1560,6 +1561,18 @@ void Layer::make_fills(const FillAdaptive::RegionOctrees* fill_octrees, FillLigh
 
 			// Spacing is modified by the filler to indicate adjustments. Reset it for each expolygon.
 			f->spacing = surface_fill.params.spacing;
+            if (surface_fill.surface.surface_type == stTopNonplanar &&
+                this->object()->config().nonplanar_surface_spacing.value) {
+                double direction = f->angle;
+                if (!f->fixed_angle && !f->dont_alternate_fill_direction &&
+                    (this->id() / surface_fill.surface.thickness_layers) % 2)
+                    direction += 0.5 * M_PI;
+                for (const auto &np : layerm->nonplanar_surfaces())
+                    if (np.stable_id == surface_fill.params.nonplanar_surface_id) {
+                        f->spacing *= nonplanar_pitch_factor(np, direction);
+                        break;
+                    }
+            }
 			surface_fill.surface.expolygon = std::move(expoly);
 
 			if(surface_fill.params.bridge && surface_fill.surface.is_external() && surface_fill.params.density > 99.0){

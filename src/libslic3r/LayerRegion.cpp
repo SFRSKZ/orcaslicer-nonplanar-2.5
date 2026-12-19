@@ -4,6 +4,7 @@
 #include "ExtrusionEntity.hpp"
 #include "Exception.hpp"
 #include "Layer.hpp"
+#include "NonplanarSurface.hpp"
 #include "NonplanarTipHeight.hpp"
 #include "BridgeDetector.hpp"
 #include "ClipperUtils.hpp"
@@ -1312,6 +1313,78 @@ LayerRegion::append_nonplanar_surface(NonplanarSurface& surface)
     m_nonplanar_surfaces.push_back(surface);
 }
 
+// The flat tip pushes material out along the two sides of a ramp. Contract
+// only the exterior centre line across the slope, before projection. Z,
+// collision checks and extrusion length then use the corrected geometry.
+static void inset_nonplanar_ramp_sides(ExtrusionLoop &loop, const NonplanarSurfaces &surfaces, const Layer &home)
+{
+    constexpr double inset_mm = 0.05;
+    if (loop.paths.empty() || (loop.loop_role() & elrHole) != 0)
+        return;
+    const ExtrusionPath &first = loop.paths.front();
+    for (const ExtrusionPath &path : loop.paths)
+        if (!path.nonplanar_source || path.role() != erExternalPerimeter || path.source_surface_id != first.source_surface_id ||
+            path.polyline.points.size() < 2 || path.width < 4. * inset_mm)
+            return;
+    if (first.first_point() != loop.paths.back().last_point())
+        return;
+
+    const auto surface = std::find_if(surfaces.begin(), surfaces.end(), [&](const NonplanarSurface &s) {
+        return s.stable_id == first.source_surface_id;
+    });
+    if (surface == surfaces.end() || surface->mesh.empty() || !surface->rim.empty())
+        return;
+    // A curved top or flat patch has no single transverse direction.
+    const auto &normal = surface->mesh.begin()->second.normal;
+    const Vec2d tilt(normal.x, normal.y);
+    if (!(normal.z > 0. && tilt.norm() > 1e-6))
+        return;
+    for (const auto &entry : surface->mesh) {
+        const auto &n = entry.second.normal;
+        if (!(n.z > 0.) || (Vec2d(n.x, n.y) / n.z - tilt / normal.z).squaredNorm() > 1e-8)
+            return;
+    }
+
+    // Require the entire loop to follow an original outside wall below the
+    // low end. Keep planar rings, partial shells and tapered sides untouched.
+    const Layer *base = &home;
+    while (base && base->slice_z > surface->stats.min.z - home.height)
+        base = base->lower_layer;
+    if (!base)
+        return;
+    Polygon contour = loop.polygon();
+    contour.make_counter_clockwise();
+    const float radius = float(scale_(0.5 * first.width));
+    const float tolerance = float(scale_(0.03));
+    const bool follows_wall = std::any_of(base->lslices_before_nonplanar.begin(), base->lslices_before_nonplanar.end(), [&](const ExPolygon &island) {
+        if (!island.contour.contains(contour.points.front()))
+            return false;
+        const Polygons inner = offset(island.contour, -radius - tolerance);
+        return !inner.empty() && diff(inner, Polygons{contour}).empty() &&
+               diff(Polygons{contour}, offset(island.contour, -radius + tolerance)).empty();
+    });
+    if (!follows_wall)
+        return;
+
+    const Vec2d side = Vec2d(-tilt.y(), tilt.x()).normalized();
+    double lo = side.dot(contour.points.front().cast<double>()), hi = lo;
+    for (const Point &p : contour.points) {
+        const double q = side.dot(p.cast<double>());
+        lo = std::min(lo, q);
+        hi = std::max(hi, q);
+    }
+    if (hi - lo <= 2. * scale_(first.width))
+        return;
+    const double center = (lo + hi) * 0.5;
+    const double scale = 2. * scale_(inset_mm) / (hi - lo);
+    for (ExtrusionPath &path : loop.paths)
+        for (Point3 &p : path.polyline.points) {
+            const double shift = (side.dot(p.to_point().cast<double>()) - center) * scale;
+            p.x() -= coord_t(std::lround(side.x() * shift));
+            p.y() -= coord_t(std::lround(side.y() * shift));
+        }
+}
+
 void LayerRegion::project_nonplanar_extrusion(ExtrusionEntityCollection *collection, const NonplanarProjectionIndex &index)
 {
     ExtrusionEntitiesPtr output;
@@ -1327,6 +1400,7 @@ void LayerRegion::project_nonplanar_extrusion(ExtrusionEntityCollection *collect
                 delete path;
             }
         } else if (auto *loop = dynamic_cast<ExtrusionLoop*>(entity)) {
+            inset_nonplanar_ramp_sides(*loop, m_nonplanar_surfaces, *this->layer());
             ExtrusionPaths projected;
             bool split = false;
             for (const ExtrusionPath &path : loop->paths) {

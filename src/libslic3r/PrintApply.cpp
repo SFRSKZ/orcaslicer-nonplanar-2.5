@@ -1901,9 +1901,11 @@ Print::ApplyStatus Print::apply(const Model &model, DynamicPrintConfig new_full_
                     this->call_cancel_callback();
                     update_apply_status(false);
                 }
-                // Invalidate just the supports step.
-                for (const PrintObjectStatus &print_object_status : print_objects_range)
-                    update_apply_status(print_object_status.print_object->invalidate_step(posSupportMaterial));
+                // Support paint can also constrain nonplanar surface discovery.
+                for (const PrintObjectStatus &status : print_objects_range) {
+                    auto *obj = status.print_object;
+                    update_apply_status(obj->invalidate_step(obj->config().nonplanar_painted_only.value ? posSlice : posSupportMaterial));
+                }
             }
             if (precise_seam_differ) {
                 // First stop background processing before shuffling or deleting the ModelVolumes in the ModelObject's list.

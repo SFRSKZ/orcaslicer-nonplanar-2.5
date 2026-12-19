@@ -5301,6 +5301,48 @@ void PrintConfigDef::init_fff_params()
     // Bambu Lab A1 mini: 5 mm height span.
     def->set_default_value(new ConfigOptionFloat(5.0));
 
+    def = this->add("nonplanar_transition_flow", coBool);
+    def->label = L("Smooth nonplanar transitions");
+    def->category = L("Quality");
+    def->tooltip = L("Average the gap across the bead near planar steps. Requires nonplanar flow by real thickness.");
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionBool(false));
+
+    def = this->add("nonplanar_banded_top", coBool);
+    def->label = L("Retry blocked top shells in height bands");
+    def->category = L("Quality");
+    def->tooltip = L("When a whole top shell cannot be scheduled, allow interruptions between height bands. May leave seams. Disabled with nonplanar ironing.");
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionBool(false));
+
+    def = this->add("nonplanar_surface_spacing", coBool);
+    def->label = L("Correct nonplanar line spacing");
+    def->category = L("Quality");
+    def->tooltip = L("Use the surface slope across the fill lines to reduce their projected spacing on the visible shell.");
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionBool(false));
+
+    def = this->add("nonplanar_adaptive_iron", coBool);
+    def->label = L("Adaptive nonplanar ironing");
+    def->category = L("Quality");
+    def->tooltip = L("Adjust pass spacing for slope and reduce ironing pressure as the nozzle contact moves towards its edge.");
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionBool(false));
+
+    def = this->add("nonplanar_auto_regions", coBool);
+    def->label = L("Select nonplanar regions automatically");
+    def->category = L("Quality");
+    def->tooltip = L("Skip surfaces with less relief than one layer. For rejected regions try smaller slope limits before reverting to planar printing.");
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionBool(false));
+
+    def = this->add("nonplanar_painted_only", coBool);
+    def->label = L("Nonplanar only on painted faces");
+    def->category = L("Quality");
+    def->tooltip = L("Use the support painting tool to mark upper faces with Enforce. Only marked faces are eligible. Marks still apply to supports if supports are enabled.");
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionBool(false));
+
     def = this->add("nonplanar_top_tip_diameter", coFloat);
     def->label = L("Nonplanar top Z compensation: flat tip diameter");
     def->category = L("Quality");

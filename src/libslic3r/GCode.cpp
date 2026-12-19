@@ -32,6 +32,7 @@
 #include "libslic3r.h"
 #include "I18N.hpp"
 #include "IMEXHelpers.hpp"
+#include "NonplanarNextG.hpp"
 #include "GCode.hpp"
 #include <cstdio>
 #include "Feature/FuzzySkin/FuzzySkin.hpp"
@@ -3470,6 +3471,7 @@ void GCode::_do_export(Print& print, GCodeOutputStream &file, ThumbnailsGenerato
     m_path_task_ids.clear();
     m_deferred_extrusions.clear();
     m_nonplanar_deferral.clear();
+    m_nonplanar_clearance.next_g = NextG::matches(print.config());
     m_nonplanar_heights.clear();
     m_np_flow.clear();
     m_final_ironing.clear();
@@ -10038,6 +10040,37 @@ std::string GCode::_extrude_piece(const ExtrusionPath &path, const std::string &
             }
     }
 
+    // The first conformal wall spans several planar steps. Averaging the
+    // gap over a whole side starves the high end of each step. Resolve it at
+    // the support map pitch, only where the gap exceeds the nominal bead.
+    const uint64_t wall_shell = path.nonplanar_source ? NonplanarFlowMap::conformal_shell(path.source_surface_id, path.distance_to_top) : 0;
+    const double wall_limit = std::min({0.8 * EXTRUDER_CONFIG(nozzle_diameter), double(path.width), 1.6 * path.height});
+    auto wall_area = [&path](double h) { return h * (path.width - (1. - M_PI / 4.) * h); };
+    auto wall_height = [&](const Vec3d &p) -> double {
+        double support;
+        if (m_np_flow.below(p.head<2>(), wall_shell, support)) {
+            const double gap = p.z() - support;
+            if (gap > path.height + 0.005 && gap <= 1.7 * path.height)
+                return std::min(gap, wall_limit);
+        }
+        return path.height;
+    };
+    constexpr double wall_pitch = 0.1;
+    bool transition_wall = false;
+    if (z_absolute && path.nonplanar_source && path.role() == erExternalPerimeter && path.distance_to_top > EPSILON &&
+        m_config.nonplanar_flow_by_thickness.value && m_config.nonplanar_transition_flow.value &&
+        path.height > EPSILON && wall_limit > path.height && m_sub_layer_flow_ratio <= 0.) {
+        Vec3d a = absolute_point(path.polyline.points.front());
+        for (size_t i = 1; i < path.polyline.points.size() && !transition_wall; ++i) {
+            const Vec3d b = absolute_point(path.polyline.points[i]);
+            const int count = std::max(1, int(std::ceil((b - a).head<2>().norm() / wall_pitch)));
+            for (int j = 0; j < count && !transition_wall; ++j)
+                transition_wall = wall_height(a + (b - a) * ((j + 0.5) / count)) > path.height + 0.02;
+            a = b;
+        }
+        if (transition_wall && filament_max_volumetric_speed > 0. && _mm3_per_mm > 0.)
+            speed = std::min(speed, filament_max_volumetric_speed * wall_area(path.height) / (_mm3_per_mm * wall_area(wall_limit)));
+    }
     double F = speed * 60;  // convert mm/sec to mm/min
     
     // Orca: Dynamic PA
@@ -10323,15 +10356,61 @@ std::string GCode::_extrude_piece(const ExtrusionPath &path, const std::string &
                 const uint64_t np_shell = NonplanarFlowMap::conformal_shell(path.source_surface_id, path.distance_to_top);
                 Vec3d prev3 = absolute_point(path.polyline.points.front());
                 for (size_t i = 1; i < path.polyline.points.size(); ++ i) {
-                    const Vec3d p3 = absolute_point(path.polyline.points[i]);
-                    check_nonplanar_step(prev3, p3);
-                    const double line_length = (p3 - prev3).norm();
-                    if (line_length < EPSILON)
-                        continue;
-                    const double gap_scale = scale_by_gap ? m_np_flow.gap_scale(prev3, p3, np_shell, path.height) : 1.;
-                    gcode += m_writer.extrude_to_xyz(p3, e_per_mm * line_length * gap_scale,
-                                                     GCodeWriter::full_gcode_comment ? description : "", path.is_force_no_extrusion());
-                    prev3 = p3;
+                    const Vec3d start = prev3;
+                    const Vec3d end = absolute_point(path.polyline.points[i]);
+                    const bool sloping_wall = transition_wall && std::abs(end.z() - start.z()) > EPSILON;
+                    const int count = sloping_wall ? std::max(1, int(std::ceil((end - start).head<2>().norm() / wall_pitch))) : 1;
+                    for (int j = 1; j <= count; ++j) {
+                        Vec3d p3 = end;
+                        if (j < count) {
+                            p3 = start + (end - start) * (double(j) / count);
+                            for (int axis = 0; axis < 3; ++axis)
+                                p3[axis] = GCodeFormatter::quantize_xyz(p3[axis], m_writer.high_precision());
+                        }
+                        check_nonplanar_step(prev3, p3);
+                        const double line_length = (p3 - prev3).norm();
+                        if (line_length < EPSILON)
+                            continue;
+                        double gap_scale = scale_by_gap ? m_np_flow.gap_scale(prev3, p3, np_shell, path.height) : 1.;
+                        if (scale_by_gap && m_config.nonplanar_transition_flow.value && path.width > 0.) {
+                            // Integrate over the bead footprint at planar step edges.
+                            // This changes extrusion only, never the checked XYZ path.
+                            const Vec3d d = p3 - prev3;
+                            const double xy = std::hypot(d.x(), d.y());
+                            if (xy > EPSILON) {
+                                const Vec3d side = Vec3d(-d.y(), d.x(), 0.) * (path.width / (3. * xy));
+                                const double left = m_np_flow.gap_scale(prev3 + side, p3 + side, np_shell, path.height);
+                                const double right = m_np_flow.gap_scale(prev3 - side, p3 - side, np_shell, path.height);
+                                gap_scale = (left + 2. * gap_scale + right) * 0.25;
+                            }
+                        }
+                        if (transition_wall) {
+                            const Vec3d mid = (prev3 + p3) * 0.5;
+                            double h = wall_height(mid);
+                            // At a step, a cell centre can be on the upper ledge while
+                            // the downhill part of the bead still spans the lower one.
+                            // Check one grid cell downhill, within the bead footprint.
+                            if (sloping_wall && h <= path.height && path.width >= 2. * wall_pitch) {
+                                const Vec2d delta = (end - start).head<2>();
+                                if (delta.squaredNorm() > EPSILON * EPSILON) {
+                                    Vec3d edge = mid;
+                                    edge.head<2>() -= std::copysign(wall_pitch, end.z() - start.z()) * delta.normalized();
+                                    h = wall_height(edge);
+                                }
+                            }
+                            if (h > path.height)
+                                gap_scale = wall_area(h) / wall_area(path.height);
+                            // Report the same bead height used for the volume calculation.
+                            if (std::abs(m_last_height - h) > EPSILON) {
+                                m_last_height = float(h);
+                                sprintf(buf, ";%s%g\n", GCodeProcessor::reserved_tag(GCodeProcessor::ETags::Height).c_str(), m_last_height);
+                                gcode += buf;
+                            }
+                        }
+                        gcode += m_writer.extrude_to_xyz(p3, e_per_mm * line_length * gap_scale,
+                                                         GCodeWriter::full_gcode_comment ? description : "", path.is_force_no_extrusion());
+                        prev3 = p3;
+                    }
                 }
             } else if (m_config.enable_arc_fitting.value == ArcFittingMode::Disabled || path.polyline.fitting_result.empty() || m_config.spiral_mode || sloped != nullptr || path.z_contoured || this->should_disable_arc_fitting()) {
                 double path_length = 0.;

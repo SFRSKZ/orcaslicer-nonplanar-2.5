@@ -140,6 +140,38 @@ static bool nonplanar_planar_outer_wall()
     return on;
 }
 
+// A fixed height range alone rejects long shallow ramps. For higher relief,
+// let the shells follow a proven vertical wall only when the steepest facet
+// rises by at most half a layer across the two-line planar ring. This leaves
+// at least two ring widths between successive slice boundaries. Check the
+// actual layer heights and extrusion widths throughout the shell stack.
+static bool nonplanar_gentle_ramp(const NonplanarSurface &surface, const LayerPtrs &layers, size_t region_id, double shell_depth)
+{
+    double max_slope = 0.;
+    for (const auto &entry : surface.mesh) {
+        const auto &facet = entry.second;
+        const auto &n = facet.normal;
+        if (facet.rim || !(n.z > 0.))
+            return false;
+        const double slope = std::hypot(double(n.x), double(n.y)) / n.z;
+        if (!std::isfinite(slope))
+            return false;
+        max_slope = std::max(max_slope, slope);
+    }
+    auto it = std::lower_bound(layers.begin(), layers.end(), surface.stats.min.z - shell_depth,
+                               [](const Layer *layer, double z) { return layer->slice_z < z; });
+    if (max_slope <= 0. || it == layers.end() || (*it)->slice_z > surface.stats.max.z)
+        return false;
+    for (; it != layers.end() && (*it)->slice_z <= surface.stats.max.z; ++it) {
+        const Layer &layer = **it;
+        const Flow flow = layer.get_region(int(region_id))->flow(frExternalPerimeter);
+        const double ring = flow.width() + flow.spacing();
+        if (!(ring > 0. && 2. * ring * max_slope <= layer.height))
+            return false;
+    }
+    return true;
+}
+
 // Constructor is called from the main thread, therefore all Model / ModelObject / ModelIntance data are valid.
 PrintObject::PrintObject(Print* print, ModelObject* model_object, const Transform3d& trafo, PrintInstances&& instances) :
     PrintObjectBaseWithState(print, model_object),
@@ -1881,6 +1913,12 @@ bool PrintObject::invalidate_state_by_config_options(
             // Ironing bypasses top tip compensation, including cached projected perimeters.
             || opt_key == "nonplanar_ironing"
             || opt_key == "nonplanar_top_tip_diameter"
+            || opt_key == "nonplanar_transition_flow"
+            || opt_key == "nonplanar_banded_top"
+            || opt_key == "nonplanar_surface_spacing"
+            || opt_key == "nonplanar_adaptive_iron"
+            || opt_key == "nonplanar_auto_regions"
+            || opt_key == "nonplanar_painted_only"
             || opt_key == "nonplanar_lower_angle") {
             steps.emplace_back(posSlice);
         } else if (
@@ -2772,15 +2810,14 @@ PrintObject::detect_nonplanar_surfaces()
                         break;
                     shell_depth += (*home)->height;
                 }
+                // Keep the existing low-relief allowance and the explicit range override (test hook).
+                static const double edge_range_env = [] { const char *v = std::getenv("NONPLANAR_VERTICAL_EDGE_RANGE"); return v ? std::atof(v) : -1.; }();
+                const double edge_range_limit = edge_range_env >= 0. ? edge_range_env : 1.0;
+                const bool gentle_ramp = edge_range_env < 0. && nonplanar_surface.stats.max.z - nonplanar_surface.stats.min.z > edge_range_limit &&
+                                         nonplanar_gentle_ramp(nonplanar_surface, m_layers, region_id, shell_depth);
                 const double tolerance = scale_(0.05); // The projection sits up to ~0.025 mm outside the outline.
                 for (const ExPolygon &island : np_projection) {
                     bool vertical = shell_depth > 0.;
-                    // A top edge that changes height a lot along the wall (ramp-np: 3.5 mm) makes the shells
-                    // pile up there.  A gently varying edge (rounded corners, a wave or bumps of a logo
-                    // reaching the outline, about 0.6 mm) keeps the wall vertical; with the ring there the
-                    // shells ended in stair steps along the outline.  Ramps rising up to 3 mm along the
-                    // wall did not pile up without the ring, so 1 mm leaves a margin.
-                    // NONPLANAR_VERTICAL_EDGE_RANGE=<mm> overrides the limit (test hook).
                     double edge_min = 1e9, edge_max = -1e9;
                     Points samples = island.contour.equally_spaced_points(scale_(0.25));
                     samples.insert(samples.end(), island.contour.points.begin(), island.contour.points.end());
@@ -2794,9 +2831,7 @@ PrintObject::detect_nonplanar_surfaces()
                         }
                         edge_min = std::min(edge_min, edge_z);
                         edge_max = std::max(edge_max, edge_z);
-                        static const double edge_range_env = [] { const char *v = std::getenv("NONPLANAR_VERTICAL_EDGE_RANGE"); return v ? std::atof(v) : -1.; }();
-                        const double edge_range_limit = edge_range_env >= 0. ? edge_range_env : 1.0;
-                        if (edge_max - edge_min > edge_range_limit) {
+                        if (!gentle_ramp && edge_max - edge_min > edge_range_limit) {
                             vertical = false;
                             break;
                         }

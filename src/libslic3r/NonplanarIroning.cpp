@@ -18,11 +18,13 @@
 // them like any other conformal path.
 
 #include "Layer.hpp"
+#include "NonplanarSpacing.hpp"
 #include "ClipperUtils.hpp"
 #include "ExtrusionEntity.hpp"
 #include "ExtrusionEntityCollection.hpp"
 #include "Fill/FillBase.hpp"
 #include "Flow.hpp"
+#include "NonplanarNextG.hpp"
 #include "NonplanarSchedule.hpp"
 #include "NonplanarSurface.hpp"
 #include "NonplanarTipHeight.hpp"
@@ -70,6 +72,26 @@ public:
                 }
             }
         return res;
+    }
+
+    // Only the flat face is allowed to press the surface. If the flank
+    // would touch, break the pass instead of lifting over a high neighbour.
+    bool clears_shoulder(double x, double y, double z, const std::vector<NonplanarClearanceModel::Ring> &rings) const
+    {
+        // A maximum over a larger disk bounds every enclosed disk. Skip
+        // bands above that maximum without repeating facet queries.
+        size_t n = rings.size();
+        while (n > 1) {
+            const auto &ring = rings[--n];
+            const auto high = tip_height(x, y, ring.radius);
+            if (!high.found)
+                break;
+            if (high.z > z + ring.bottom)
+                return false;
+            while (n > 1 && high.z <= z + rings[n - 1].bottom)
+                --n;
+        }
+        return true;
     }
 
     // Surface height at a single point (for the verification only).
@@ -138,8 +160,10 @@ void Layer::make_nonplanar_ironing()
     if (! object_config.use_nonplanar_layers.value || ! object_config.nonplanar_ironing.value)
         return;
 
-    // Radius of the flat face at the nozzle tip; the collision model keeps its own tip.
-    const double tip_r     = 0.5 * object_config.nonplanar_ironing_tip_diameter.value;
+    NonplanarClearanceModel nozzle;
+    nozzle.next_g = NextG::matches(this->object()->print()->config());
+    const auto shoulder = nozzle.next_g ? nozzle.rings() : std::vector<NonplanarClearanceModel::Ring>{};
+    const double tip_r = nozzle.next_g ? NextG::tip_radius : 0.5 * object_config.nonplanar_ironing_tip_diameter.value;
     const double spacing   = object_config.nonplanar_ironing_spacing.value;
     const double max_angle = object_config.nonplanar_ironing_max_angle.value;
     const double z_offset  = object_config.nonplanar_ironing_z_offset.value;
@@ -298,6 +322,10 @@ void Layer::make_nonplanar_ironing()
             for (const double pass_angle : pass_angles)
             for (const ExPolygon &expoly : iron_area) {
                 f->angle = float(pass_angle);
+                if (object_config.nonplanar_adaptive_iron.value) {
+                    f->spacing = spacing * nonplanar_pitch_factor(*surface, pass_angle);
+                    f->link_max_length = coord_t(scale_(3. * f->spacing));
+                }
                 Surface surface_fill(stTop, expoly);
                 Polylines polylines;
                 try {
@@ -323,7 +351,16 @@ void Layer::make_nonplanar_ironing()
                             double centre_z, gap = 0.;
                             if (press > 0. && grid.height_at(p.x(), p.y(), centre_z))
                                 gap = std::max(0., tip.z - centre_z);
-                            const double z = tip.z + z_offset - std::min(press_max, press * gap);
+                            // Ease off on steep facets as the flat face loses contact.
+                            const double pressure = object_config.nonplanar_adaptive_iron.value
+                                ? press / (1. + gap / std::max(0.01, double(object_config.layer_height.value)))
+                                : press;
+                            const double z = tip.z + z_offset - std::min(press_max, pressure * gap);
+                            if (!grid.clears_shoulder(p.x(), p.y(), z, shoulder)) {
+                                ++skipped;
+                                flush(piece);
+                                continue;
+                            }
                             if (ironing_verify()) {
                                 // Independent check: dense samples of the disk.
                                 double highest = -std::numeric_limits<double>::max();

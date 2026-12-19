@@ -1,3 +1,4 @@
+#include "NonplanarNextG.hpp"
 #include "NonplanarSchedule.hpp"
 
 #include "ClipperUtils.hpp"
@@ -236,7 +237,8 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
     struct Model : NonplanarClearanceModel { std::vector<Ring> ring_list; };
     Model m_model;
     static_cast<NonplanarClearanceModel&>(m_model) = model;
-    m_model.ring_list = model.rings();
+    m_model.next_g = NextG::matches(object.print()->config());
+    m_model.ring_list = m_model.rings();
     double min_bottom = std::numeric_limits<double>::max();
     double ring_reach = 0., box_reach = 0.;
     for (const NonplanarClearanceModel::Ring &r : m_model.ring_list) {
@@ -441,8 +443,10 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
     // in a cycle, the lower shells are planned in height bands, starting as
     // early as possible (after every layer below them, +0.03 mm interpolation
     // margin): hidden under the top shell, they may be interrupted, as decided
-    // by the user.  The top shell always stays whole.
+    // by the user.  The top shell stays whole unless the user allows a banded retry.
     std::vector<int> earliest(all.size());
+    const bool allow_top_bands = object.config().nonplanar_banded_top.value &&
+                                 !object.config().nonplanar_ironing.value;
     bool banded = false;
     auto compute_earliest = [&]() {
         std::vector<std::pair<double, int>> tops;
@@ -452,7 +456,7 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
         for (size_t i = 0; i < all.size(); ++ i) {
             earliest[i] = base[i];
             const ExtrusionPath &path = *sampled[size_t(all[i].path)].path;
-            if (! banded || ! path.nonplanar_source || path.distance_to_top < 0.001f)
+            if (! banded || ! path.nonplanar_source || (!allow_top_bands && path.distance_to_top < 0.001f))
                 continue;
             auto it = std::upper_bound(tops.begin(), tops.end(), std::make_pair(all[i].z + 0.03, std::numeric_limits<int>::max()));
             if (it != tops.begin())
@@ -650,7 +654,7 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
                     const auto key = std::make_tuple(edge_run, edge_level[i], long(all[i].s / chunk_length(edge_level[i])));
                     unit_of[i] = chunks.try_emplace(key, next).first->second;
                 } else if (src.path->nonplanar_source) {
-                    // Top shell: one unit.  Lower shells: one unit per height band.
+                    // One unit per shell and active height band.
                     const auto key = std::make_tuple(src.layer, src.path->source_surface_id,
                         std::lround(src.path->distance_to_top * 1000.f), earliest[i]);
                     unit_of[i] = shells.try_emplace(key, next).first->second;
@@ -876,6 +880,14 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
                 }
             }
             if (conflict_a >= 0) {
+                if (allow_top_bands) {
+                    // Retry with smaller scheduling units. Rebuild the dependency
+                    // graph and keep all strict access and stacking constraints.
+                    conflict_a = conflict_b = -1;
+                    banded = true;
+                    compute_earliest();
+                    continue;
+                }
                 conflicts.emplace_back(describe(all[size_t(conflict_b)], "planar material") + " and " +
                     describe(all[size_t(conflict_a)], "top shell") + " strictly obstruct each other (early check)");
                 break;
@@ -968,7 +980,7 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
             bool lower_shell = false;
             for (int c : cycle) {
                 const ExtrusionPath &path = *sampled[size_t(all[size_t(members[size_t(c)].front())].path)].path;
-                lower_shell |= path.nonplanar_source && path.distance_to_top > 0.001f;
+                lower_shell |= path.nonplanar_source && (allow_top_bands || path.distance_to_top > 0.001f);
             }
             if (lower_shell) {
                 banded = true;
@@ -1295,7 +1307,7 @@ double NonplanarHeightMap::travel_height(const std::vector<Vec2d> &path, const N
     if (m_fine.h.empty() || m_max_z + safety <= z)
         return z;
     // Tip and cone; a travel gets no process-contact allowance.
-    std::vector<NonplanarClearanceModel::Ring> rings = model.rings();
+    std::vector<NonplanarClearanceModel::Ring> rings = model.rings(true);
     rings.front().bottom = 0.;
     const double half_diagonal = m_fine.cell * std::sqrt(0.5);
     const double reach         = rings.back().radius + half_diagonal;
