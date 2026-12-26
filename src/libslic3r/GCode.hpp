@@ -85,6 +85,9 @@ class Wipe {
 public:
     bool enable;
     Polyline path;
+    // Nonplanar: the same path with absolute print heights, if the extrusion just printed carries
+    // its own Z; empty otherwise.  Set by GCode::store_wipe_3d().
+    Polyline3 path_3d;
 
     // Orca: retraction portions emitted before, during, and after the wipe move.
     struct RetractionValues{
@@ -95,7 +98,8 @@ public:
 
     Wipe() : enable(false) {}
     bool has_path() const { return !this->path.points.empty(); }
-    void reset_path() { this->path = Polyline(); }
+    bool has_heights() const { return !this->path_3d.points.empty(); }
+    void reset_path() { this->path = Polyline(); this->path_3d = Polyline3(); }
     std::string wipe(GCode &gcodegen, double length, bool toolchange = false, bool is_last = false);
 
     // Orca: calculate the retraction portions that can be emitted at wipe speed.
@@ -938,6 +942,9 @@ protected:
                                                               double speed, std::string &gcode);
     // Queue the conformal material that the plan emits before its home layer.
     void                                queue_advanced_conformal(const Print &print);
+    // Wipe along a path with absolute heights, starting at the current position: only back over
+    // positions the nozzle has just extruded at, which the deposition plan has checked.
+    void                                store_wipe_3d(Polyline3 path);
     std::string                         emit_deferred_material(int slot, unsigned int extruder_id);
     // Emit the deferred slots that belong after this object layer.
     std::string                         emit_deferred_after_layer(const PrintObject &print_object, unsigned int extruder_id);

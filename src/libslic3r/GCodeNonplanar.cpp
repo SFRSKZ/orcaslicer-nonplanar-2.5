@@ -135,35 +135,44 @@ void GCode::queue_advanced_conformal(const Print &print)
             for (const LayerRegion *layerm : layer->regions()) {
                 const PrintRegion &region = print.get_print_region(layerm->region().print_region_id());
                 auto queue_paths = [&](const ExtrusionEntitiesPtr &entities, const std::string &description, FlowRole role) {
-                    std::vector<const ExtrusionPath*> paths;
+                    // Paths by entity: the pieces of one loop are ordered together.
+                    std::vector<std::vector<const ExtrusionPath*>> units;
                     std::function<void(const ExtrusionEntity*)> collect = [&](const ExtrusionEntity *e) {
-                        if (auto *path = dynamic_cast<const ExtrusionPath*>(e)) paths.push_back(path);
-                        else if (auto *loop = dynamic_cast<const ExtrusionLoop*>(e)) for (const ExtrusionPath &q : loop->paths) paths.push_back(&q);
-                        else if (auto *multi = dynamic_cast<const ExtrusionMultiPath*>(e)) for (const ExtrusionPath &q : multi->paths) paths.push_back(&q);
+                        if (auto *path = dynamic_cast<const ExtrusionPath*>(e)) units.push_back({ path });
+                        else if (auto *loop = dynamic_cast<const ExtrusionLoop*>(e)) { units.emplace_back(); for (const ExtrusionPath &q : loop->paths) units.back().push_back(&q); }
+                        else if (auto *multi = dynamic_cast<const ExtrusionMultiPath*>(e)) { units.emplace_back(); for (const ExtrusionPath &q : multi->paths) units.back().push_back(&q); }
                         else if (auto *c = dynamic_cast<const ExtrusionEntityCollection*>(e)) for (const ExtrusionEntity *child : c->entities) collect(child);
                     };
                     for (const ExtrusionEntity *e : entities)
                         collect(e);
-                    for (const ExtrusionPath *path : paths) {
-                        if (! path->nonplanar_source)
-                            continue;
-                        bool reversed = false;
-                        const auto *path_plan = plan.find(layer->id(), path->source_path_id, path->polyline, reversed);
-                        if (path_plan == nullptr)
-                            continue;
-                        for (const auto &[slot, a, b] : plan_pieces(*path_plan, reversed, polyline_length_scaled(path->polyline))) {
-                            if (slot >= base)
+                    for (const std::vector<const ExtrusionPath*> &paths : units) {
+                        std::map<int, std::vector<ExtrusionPath>> by_slot;
+                        for (const ExtrusionPath *path : paths) {
+                            if (! path->nonplanar_source)
                                 continue;
-                            Polyline3 piece = sub_polyline(path->polyline, a, b);
-                            if (piece.points.size() < 2)
+                            bool reversed = false;
+                            const auto *path_plan = plan.find(layer->id(), path->source_path_id, path->polyline, reversed);
+                            if (path_plan == nullptr)
                                 continue;
-                            double zmin = std::numeric_limits<double>::max();
-                            for (const Point3 &q : piece.points)
-                                zmin = std::min(zmin, unscale<double>(q.z()));
-                            for (size_t instance = 0; instance < object->instances().size(); ++ instance)
-                                m_deferred_extrusions[{ object, instance }].push_back({ slot, base, zmin, layer->id(), layer->print_z,
-                                    std::make_shared<ExtrusionPath>(piece, *path), description, -1., &region,
-                                    unsigned(std::max(0, int(region.extruder(role)) - 1)) });
+                            for (const auto &[slot, a, b] : plan_pieces(*path_plan, reversed, polyline_length_scaled(path->polyline))) {
+                                if (slot >= base)
+                                    continue;
+                                Polyline3 piece = sub_polyline(path->polyline, a, b);
+                                if (piece.points.size() >= 2)
+                                    by_slot[slot].emplace_back(std::move(piece), *path);
+                            }
+                        }
+                        for (auto &[slot, pieces] : by_slot) {
+                            start_after_gap(pieces);
+                            for (const ExtrusionPath &piece : pieces) {
+                                double zmin = std::numeric_limits<double>::max();
+                                for (const Point3 &q : piece.polyline.points)
+                                    zmin = std::min(zmin, unscale<double>(q.z()));
+                                for (size_t instance = 0; instance < object->instances().size(); ++ instance)
+                                    m_deferred_extrusions[{ object, instance }].push_back({ slot, base, zmin, layer->id(), layer->print_z,
+                                        std::make_shared<ExtrusionPath>(piece), description, -1., &region,
+                                        unsigned(std::max(0, int(region.extruder(role)) - 1)) });
+                            }
                         }
                     }
                 };
@@ -172,6 +181,21 @@ void GCode::queue_advanced_conformal(const Print &print)
             }
         }
     }
+}
+
+void GCode::store_wipe_3d(Polyline3 path)
+{
+    m_wipe.reset_path();
+    if (! m_wipe.enable || m_writer.filament() == nullptr)
+        return;
+    const size_t filament = get_filament_config_index(int(m_writer.filament()->id()));
+    if (! m_config.wipe.get_at(filament))
+        return;
+    path = sub_polyline(path, 0., scaled<double>(m_config.wipe_distance.get_at(filament)));
+    if (! path.is_valid())
+        return;
+    m_wipe.path    = path.to_polyline();
+    m_wipe.path_3d = std::move(path);
 }
 
 bool GCode::defer_planar_material(const ExtrusionEntity &entity, const std::string &description, double speed, std::string &gcode)
@@ -224,6 +248,8 @@ bool GCode::defer_planar_material(const ExtrusionEntity &entity, const std::stri
                 m_seam_placer.place_seam(m_layer, *loop, this->last_pos(), seam_overhang);
             else
                 loop->split_at(this->last_pos(), false);
+            if (has_nonplanar_source(*loop) && ! m_config.spiral_mode && description == "perimeter")
+                move_start_out_of_tip(*loop);
             for (ExtrusionPath &path : loop->paths) at_height(path);
         } else if (auto *multi = dynamic_cast<ExtrusionMultiPath*>(unit.get())) {
             for (ExtrusionPath &path : multi->paths) at_height(path);
@@ -242,6 +268,7 @@ bool GCode::defer_planar_material(const ExtrusionEntity &entity, const std::stri
 
     // A refined wall loop: emitted as pieces by slot.
     std::vector<ExtrusionPath> keep;
+    std::map<int, std::vector<ExtrusionPath>> moved;
     for (const Planned &item : planned) {
         const ExtrusionPath &path = *item.path;
         if (item.plan == nullptr) {
@@ -257,9 +284,15 @@ bool GCode::defer_planar_material(const ExtrusionEntity &entity, const std::stri
             if (piece_slot == base)
                 keep.emplace_back(std::move(piece), path);
             else
-                queue(std::make_shared<ExtrusionPath>(std::move(piece), path), piece_slot);
+                moved[piece_slot].emplace_back(std::move(piece), path);
         }
     }
+    for (auto &[piece_slot, pieces] : moved) {
+        start_after_gap(pieces);
+        for (ExtrusionPath &piece : pieces)
+            queue(std::make_shared<ExtrusionPath>(std::move(piece)), piece_slot);
+    }
+    start_after_gap(keep);
     for (ExtrusionPath &path : keep)
         gcode += this->extrude_path(path, description, speed);
     return true;

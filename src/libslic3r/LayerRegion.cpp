@@ -6,6 +6,7 @@
 #include "Layer.hpp"
 #include "NonplanarSurface.hpp"
 #include "NonplanarTipHeight.hpp"
+#include "GCode/NonplanarEmission.hpp"
 #include "BridgeDetector.hpp"
 #include "ClipperUtils.hpp"
 #include "Geometry.hpp"
@@ -1411,6 +1412,20 @@ void LayerRegion::project_nonplanar_extrusion(ExtrusionEntityCollection *collect
             if (split) {
                 // A loop crossing a surface boundary is no longer a closed 3D
                 // path. Separate paths force normal travels at the seam.
+                // Pieces that still follow each other around one surface are
+                // printed in this order: do not begin in a narrow tip, where
+                // every shell would start and end on the same spot.
+                bool ring = true;
+                for (size_t i = 0; i < projected.size() && ring; ++ i) {
+                    const ExtrusionPath &next = projected[(i + 1) % projected.size()];
+                    ring = projected[i].nonplanar_source && projected[i].source_surface_id == next.source_surface_id &&
+                        (projected[i].last_point() - next.first_point()).cast<double>().norm() <= scaled<double>(0.01);
+                }
+                if (ring) {
+                    ExtrusionLoop closed(std::move(projected));
+                    move_start_out_of_tip(closed);
+                    projected = std::move(closed.paths);
+                }
                 for (auto &piece : projected) output.push_back(new ExtrusionPath(std::move(piece)));
                 delete loop;
             } else {

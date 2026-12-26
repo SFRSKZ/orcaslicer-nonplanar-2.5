@@ -704,13 +704,25 @@ static std::vector<Vec2d> get_path_of_change_filament(const Print& print)
             // Replace the stored first point with the actual nozzle position,
             // including any loop clipping or Wipe on loop move.
             Polyline wipe_path;
-            wipe_path.append(gcodegen.last_pos());
-            wipe_path.append(
-                this->path.points.begin() + 1,
-                this->path.points.end()
-            );
+            // Nonplanar: the wipe keeps the heights of the extrusion it follows.
+            Polyline3 wipe_path_3d;
+            const double z_offset = gcodegen.config().z_offset.value;
+            if (this->has_heights()) {
+                const Point start = gcodegen.last_pos();
+                wipe_path_3d.points.emplace_back(start.x(), start.y(), scaled<coord_t>(gcodegen.writer().get_position().z() - z_offset));
+                wipe_path_3d.points.insert(wipe_path_3d.points.end(), this->path_3d.points.begin() + 1, this->path_3d.points.end());
+                wipe_path_3d = sub_polyline(wipe_path_3d, 0., wipe_dist);
+                if (wipe_path_3d.is_valid())
+                    wipe_path = wipe_path_3d.to_polyline();
+            } else {
+                wipe_path.append(gcodegen.last_pos());
+                wipe_path.append(
+                    this->path.points.begin() + 1,
+                    this->path.points.end()
+                );
 
-            wipe_path.clip_end(wipe_path.length() - wipe_dist);
+                wipe_path.clip_end(wipe_path.length() - wipe_dist);
+            }
 
             // subdivide the retraction in segments
             if (!wipe_path.empty()) {
@@ -731,9 +743,20 @@ static std::vector<Vec2d> get_path_of_change_filament(const Print& print)
 
                 // Orca: set speed once because wipe_speed is constant for all segments.
                 gcode += gcodegen.writer().set_speed(_wipe_speed * 60, "", cooling_mark);
+                size_t point_idx = 0;
                 for (const Line& line : wipe_path.lines()) {
                     double segment_length = line.length();
                     double dE = length * (segment_length / wipe_dist);
+                    ++ point_idx;
+                    if (wipe_path_3d.is_valid()) {
+                        const Vec2d xy = gcodegen.point_to_gcode(line.b);
+                        gcode += gcodegen.writer().extrude_to_xyz(
+                            Vec3d(xy.x(), xy.y(), unscale<double>(wipe_path_3d.points[point_idx].z()) + z_offset),
+                            -dE,
+                            "wipe and retract"
+                        );
+                        continue;
+                    }
                     gcode += gcodegen.writer().extrude_to_xy(
                         gcodegen.point_to_gcode(line.b),
                         -dE,
@@ -8577,6 +8600,7 @@ void GCode::set_origin(const Vec2d &pointf)
     );
     m_last_pos += translate;
     m_wipe.path.translate(translate.to_point());
+    m_wipe.path_3d.translate(translate);
     m_origin = pointf;
 }
 
@@ -8683,13 +8707,16 @@ std::string GCode::extrude_loop(const ExtrusionLoop&                       loop_
     Point last_pos = start_point ? *start_point : this->last_pos();
     float seam_overhang = std::numeric_limits<float>::lowest();
     // Nonplanar: a conformal loop keeps its projected heights; no scarf
-    // seam, no wipe and no inward move (unchecked moves beside material).
+    // seam and no inward move (unchecked moves beside material).  It wipes
+    // along itself at its own heights.
     const bool conformal_loop = has_nonplanar_source(loop);
     if (m_loop_seam_placed) {
         // Deferred loop: seam placed in its own layer, see defer_planar_material().
     } else if (!m_config.spiral_mode && description == "perimeter") {
         assert(m_layer != nullptr);
         m_seam_placer.place_seam(m_layer, loop, last_pos, seam_overhang);
+        if (conformal_loop)
+            move_start_out_of_tip(loop);
     } else
         loop.split_at(last_pos, false);
 
@@ -8911,7 +8938,11 @@ std::string GCode::extrude_loop(const ExtrusionLoop&                       loop_
 
     // Orca: store loop paths in print order because inward offsets use this orientation.
     if (conformal_loop || m_emitting_deferred) {
-        m_wipe.reset_path();
+        Polyline3 again;
+        if (std::all_of(paths.begin(), paths.end(), path_has_absolute_z))
+            for (const ExtrusionPath &path : paths)
+                again.points.insert(again.points.end(), path.polyline.points.begin(), path.polyline.points.end());
+        this->store_wipe_3d(std::move(again));
     } else if (m_wipe.enable && FILAMENT_CONFIG(wipe)) {
         m_wipe.update_path(paths);
 
@@ -9008,9 +9039,14 @@ std::string GCode::extrude_multi_path(const ExtrusionMultiPath& multipath, const
     }
 
     // Orca: multipath wipes retrace the extrusion in reverse order.
-    if (has_nonplanar_source(multipath) || m_emitting_deferred)
-        m_wipe.reset_path();
-    else if (m_wipe.enable && FILAMENT_CONFIG(wipe))
+    if (has_nonplanar_source(multipath) || m_emitting_deferred) {
+        Polyline3 back;
+        if (std::all_of(multipath.paths.begin(), multipath.paths.end(), path_has_absolute_z))
+            for (const ExtrusionPath &path : multipath.paths)
+                back.points.insert(back.points.end(), path.polyline.points.begin(), path.polyline.points.end());
+        back.reverse();
+        this->store_wipe_3d(std::move(back));
+    } else if (m_wipe.enable && FILAMENT_CONFIG(wipe))
         m_wipe.update_path(multipath.paths, true);
 
     return gcode;
@@ -9055,11 +9091,22 @@ std::string GCode::extrude_path(const ExtrusionPath& path, const std::string& de
         return std::string();
     }
     //    description += ExtrusionEntity::role_to_string(path.role());
+    const bool own_heights = path.nonplanar_source || m_emitting_deferred;
+    // The travel to the path drops the stored wipe.
+    const Polyline3 printed_before = own_heights ? m_wipe.path_3d : Polyline3();
     std::string gcode = this->_extrude(path, description, speed);
-    if (path.nonplanar_source || m_emitting_deferred) {
-        // A conformal path keeps its projected heights; no 2D wipe along it
-        // (nor along deferred material, see m_emitting_deferred).
-        m_wipe.reset_path();
+    if (own_heights) {
+        // A conformal path keeps its projected heights and deferred material its layer height:
+        // wipe back along the path itself.  Ironing leaves nothing to wipe.
+        Polyline3 back;
+        if (path.role() != erIroning && path_has_absolute_z(path)) {
+            back.points.assign(path.polyline.points.rbegin(), path.polyline.points.rend());
+            // A cut path goes on where its last piece ended; the wipe may run over both.
+            if (! printed_before.points.empty() &&
+                (printed_before.points.front().to_point() - back.points.back().to_point()).cast<double>().norm() <= scaled<double>(0.05))
+                back.points.insert(back.points.end(), printed_before.points.begin() + 1, printed_before.points.end());
+        }
+        this->store_wipe_3d(std::move(back));
     } else if (m_wipe.enable && FILAMENT_CONFIG(wipe)) {
         m_wipe.reset_path();
         m_wipe.path = path.polyline.to_polyline();
@@ -9174,6 +9221,8 @@ std::string GCode::extrude_infill(const Print &print, const std::vector<ObjectBy
                     std::vector<const ExtrusionEntity*> group(extrusions.begin() + group_begin, extrusions.begin() + group_end);
                     reversed.clear();
                     chain_and_reorder_extrusion_entities(group, m_last_pos.to_point(), reversed);
+                    std::vector<std::unique_ptr<ExtrusionEntity>> gap_fill;
+                    start_gap_fill_wide(group, gap_fill);
                     // The reversed copies are in chain order.
                     auto next_reversed = reversed.begin();
                     for (const ExtrusionEntity *fill : group) {
@@ -10992,11 +11041,14 @@ std::string GCode::travel_to(const Point& point, ExtrusionRole role, std::string
             m_wipe.reset_path();*/
 
         Point last_post_before_retract = this->last_pos();
+        const bool wipe_changes_height = m_wipe.has_heights();
         gcode += this->retract(false, false, lift_type, false, role);
         // When "Wipe while retracting" is enabled, then extruder moves to another position, and travel from this position can cross perimeters.
         // Because of it, it is necessary to call avoid crossing perimeters again with new starting point after calling retraction()
         // FIXME Lukas H.: Try to predict if this second calling of avoid crossing perimeters will be needed or not. It could save computations.
         if (last_post_before_retract != this->last_pos()) {
+            // Nonplanar: the wipe ended at another height than the extrusion, beside its material.
+            nonplanar_lift |= wipe_changes_height;
             travel = Polyline { this->last_pos(), point };
             if (m_config.reduce_crossing_wall && m_layer != nullptr) { // Belt brim apron layers have no Layer.
                 // If in the previous call of m_avoid_crossing_perimeters.travel_to was use_external_mp_once set to true restore this value for next call.
@@ -11274,8 +11326,9 @@ std::string GCode::retract(bool toolchange, bool is_last_retraction, LiftType li
     // process contact an extrusion is granted.  Skip it where deposited
     // material along the wipe is higher than the nozzle within the measured
     // hotend's reach (material at the nozzle height, such as the bead just
-    // printed, does not count).
-    if (m_config.use_nonplanar_layers.value && m_wipe.has_path()) {
+    // printed, does not count).  A wipe with its own heights only goes back
+    // over extruded positions and needs no such check.
+    if (m_config.use_nonplanar_layers.value && m_wipe.has_path() && ! m_wipe.has_heights()) {
         Polyline wipe_path;
         wipe_path.append(this->last_pos());
         wipe_path.append(m_wipe.path.points.begin() + 1, m_wipe.path.points.end());

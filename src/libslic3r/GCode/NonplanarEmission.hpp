@@ -8,6 +8,8 @@
 #include "../Polyline.hpp"
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <memory>
 #include <tuple>
 #include <vector>
 
@@ -186,6 +188,111 @@ inline std::vector<std::tuple<int, double, double>> plan_pieces(const NonplanarD
     if (reversed)
         std::reverse(out.begin(), out.end());
     return out;
+}
+
+// Pieces of one cut wall loop that share a slot, in loop order.  If the loop starts inside a
+// run of consecutive pieces, the piece after the last gap goes first: the run is then printed
+// without a stop where the loop happens to start (often its sharpest corner).
+inline void start_after_gap(std::vector<ExtrusionPath> &pieces)
+{
+    auto touch = [](const ExtrusionPath &a, const ExtrusionPath &b) {
+        return (a.last_point() - b.first_point()).cast<double>().norm() <= scaled<double>(0.05);
+    };
+    if (pieces.size() < 2 || ! touch(pieces.back(), pieces.front()))
+        return;
+    for (size_t i = pieces.size() - 1; i > 0; -- i)
+        if (! touch(pieces[i - 1], pieces[i])) {
+            std::rotate(pieces.begin(), pieces.begin() + i, pieces.end());
+            return;
+        }
+}
+
+// Gap fill tapers off towards a tip and arrives as one path per width step.  After chaining, print
+// each run of touching conformal steps from its wide end: at the thin end the filament primed after
+// a travel is more than the line itself takes.  `copies` owns the turned steps.
+inline void start_gap_fill_wide(std::vector<const ExtrusionEntity*> &fills, std::vector<std::unique_ptr<ExtrusionEntity>> &copies)
+{
+    auto step = [&fills](size_t i) -> const ExtrusionPath* {
+        const auto *path = dynamic_cast<const ExtrusionPath*>(fills[i]);
+        return path != nullptr && path->nonplanar_source && path->role() == erGapFill && path->can_reverse() ? path : nullptr;
+    };
+    for (size_t begin = 0, end = 0; begin < fills.size(); begin = end) {
+        end = begin + 1;
+        if (step(begin) == nullptr)
+            continue;
+        while (end < fills.size() && step(end) != nullptr &&
+               (step(end - 1)->last_point() - step(end)->first_point()).cast<double>().norm() <= scaled<double>(0.05))
+            ++ end;
+        if (step(begin)->width >= step(end - 1)->width)
+            continue;
+        std::reverse(fills.begin() + begin, fills.begin() + end);
+        for (size_t i = begin; i < end; ++ i) {
+            copies.emplace_back(fills[i]->clone());
+            copies.back()->reverse();
+            fills[i] = copies.back().get();
+        }
+    }
+}
+
+// The seam placer prefers sharp corners.  In a tip narrower than about three beads the start and
+// the end of a conformal loop leave a blob that has no room to spread, and the shells above
+// repeat it, so the start moves along the loop to the nearest place that is wide enough.  A loop
+// that is narrow as far as the search goes keeps its start.
+inline void move_start_out_of_tip(ExtrusionLoop &loop)
+{
+    std::vector<Vec2d>  points;
+    std::vector<double> at;     // arc length from the start of the loop (mm)
+    auto add = [&](const Point &p) {
+        const Vec2d q = unscaled<double>(p);
+        const double d = points.empty() ? 0. : (q - points.back()).norm();
+        if (points.empty() || d > 1e-6) {
+            at.push_back(points.empty() ? 0. : at.back() + d);
+            points.push_back(q);
+        }
+    };
+    for (const ExtrusionPath &path : loop.paths)
+        for (const Point3 &p : path.polyline.points)
+            add(p.to_point());
+    if (points.size() < 3)
+        return;
+    add(loop.first_point());
+
+    constexpr double step   = 0.1;
+    constexpr double search = 10.;      // farthest move of the start (mm)
+    const double     length = at.back();
+    const double     narrow = 3. * double(loop.paths.front().width);
+    const double     reach  = std::min(0.5 * length, 3. * search);
+    auto position = [&](double s) -> Vec2d {
+        s = std::fmod(s, length);
+        if (s < 0.)
+            s += length;
+        const size_t i = std::clamp<size_t>(size_t(std::upper_bound(at.begin(), at.end(), s) - at.begin()), 1, at.size() - 1);
+        const double t = std::clamp((s - at[i - 1]) / (at[i] - at[i - 1]), 0., 1.);
+        return points[i - 1] + t * (points[i] - points[i - 1]);
+    };
+    auto in_tip = [&](double s) {
+        const Vec2d p = position(s);
+        for (double d = step; d <= reach; d += step) {
+            const Vec2d ahead = position(s + d), behind = position(s - d);
+            // The other side of the loop is close by, but far along the loop.
+            for (const Vec2d &q : { ahead, behind })
+                if (const double gap = (q - p).norm(); gap < narrow && d > 2. * gap)
+                    return true;
+            // On the tip itself: both sides leave it at less than 60 degrees.
+            if (d <= narrow && (ahead - behind).norm() < d)
+                return true;
+        }
+        return false;
+    };
+    if (! in_tip(0.))
+        return;
+    for (double d = step; d <= std::min(search, 0.5 * length); d += step)
+        for (double s : { d, -d })
+            if (! in_tip(s)) {
+                const Vec2d p = position(s);
+                loop.split_at(Point::new_scale(p.x(), p.y()), false);
+                return;
+            }
 }
 
 } // namespace Slic3r

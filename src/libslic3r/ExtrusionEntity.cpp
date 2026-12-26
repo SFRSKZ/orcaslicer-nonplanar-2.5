@@ -315,6 +315,7 @@ void ExtrusionLoop::split_at(const Point &point, bool prefer_non_overhang, const
         piece->source_layer_id   = path.source_layer_id;
         piece->source_surface_id = path.source_surface_id;
         piece->source_path_id    = path.source_path_id;
+        piece->max_slope_deg     = path.max_slope_deg;
     }
     path.polyline.split_at(p, &p1.polyline, &p2.polyline);
     // Nonplanar provenance survives seam relocation; the inserted seam point
